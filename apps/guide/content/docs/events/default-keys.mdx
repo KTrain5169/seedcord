@@ -3,7 +3,7 @@ title: The framework's bus keys
 description: Subscribe to the events seedcord itself publishes on the bus, and see which transport publishes each one.
 ---
 
-seedcord publishes its own keys on `core.bus`, alongside the keys you declare yourself. Without them, logging every deploy, tracing each interaction, or posting faults to a channel means wrapping your own handlers and deploy script. You subscribe to them with [`@Subscribe`](ref:core/Subscribe) or `core.bus.on`, the same way you subscribe to [your own keys](/events/bus). You can't publish them yourself.
+seedcord publishes its own keys on `core.bus`, alongside the keys you declare yourself. Without them, logging every deploy, tracing each interaction, or posting faults to a channel would mean wrapping your own handlers and deploy script. You can subscribe to them with [`@Subscribe`](ref:core/Subscribe) or `core.bus.on`, the same way you subscribe to [your own keys](/events/bus). You can't publish them yourself.
 
 The `where` column lists which transport publishes each key.
 
@@ -14,19 +14,21 @@ The `where` column lists which transport publishes each key.
 | `unknownException` | both | a raw throw reaches the fault boundary, or the Node process catches an unhandled error |
 | `handledException` | both | a [`Notice`](ref:core/Notice) with `report` true is caught |
 | `unhandledInteractionError` | both | an interaction dispatch throws past the boundary |
+| `interactionDispatching` | both | an interaction dispatch starts. Its plugin members, middleware, gates, and handler run after it |
 | `interactionDispatched` | both | one dispatch finishes |
 | `responseAttempted` | both | any write through the reply surface |
 | `commandsDeployed` | both | a command deploy finishes |
-| `anyInteraction` | both | an interaction arrives, before routing |
-| `unhandledEventError` | gateway | an event dispatch throws past the boundary |
-| `eventDispatching` | gateway | before the handlers for an event run |
-| `eventDispatched` | gateway | those handlers finish |
+| `rateLimited` | both | the REST client holds a request until a Discord rate limit resets |
+| `anyInteraction` | both | an interaction arrives before routing |
+| `unhandledEventError` | both | an event dispatch throws past the boundary |
+| `eventDispatching` | both | before the handlers for an event run |
+| `eventDispatched` | both | those handlers finish |
 
 {/* prettier-ignore-end */}
 
 <Callout type="transport">
 
-`anyInteraction` has a discord.js `Interaction` as its payload on gateway and an `APIInteraction` on http. If a subscriber calls a discord.js method on it, that subscriber compiles on gateway and fails to compile on http.
+`anyInteraction` has a discord.js `Interaction` as its payload on gateway and an `APIInteraction` on http. If a subscriber calls a discord.js method on it, that subscriber compiles on gateway, but not on http.
 
 On http, seedcord publishes it only after the request passes Ed25519 verification and the replay checks. A forged or repeated request never reaches it.
 
@@ -34,7 +36,7 @@ On http, seedcord publishes it only after the request passes Ed25519 verificatio
 
 ## After a deploy
 
-seedcord logs every deploy and fills [`Commands`](/commands/mentions) with each command's mention, so your handlers don't need this key. `commandsDeployed` is for sending your commands somewhere outside the bot, like a bot listing site such as Top.gg that shows your command list. seedcord publishes it after every deploy, including the redeploy that follows a hot reload.
+seedcord logs every deploy and fills [`Commands`](/commands/mentions) with each command's mention, so your handlers don't need this key. `commandsDeployed` is for sending your commands somewhere outside the bot, like a bot listing site such as Top.gg that shows your command list. seedcord publishes it after every deploy, including the redeploy after `seedcord dev` reloads a file.
 
 ```ts twoslash title="src/subscribers/ListCommands.ts"
 import { Subscribe, Subscriber } from '@seedcord/gateway';
@@ -59,9 +61,24 @@ export class ListCommands extends Subscriber<'commandsDeployed'> {
 
 `global` and the values in `guilds` are `APIApplicationCommand[]` straight from Discord, so you can pass them on as they are. A guild command only exists in its own guild, which is why `ListCommands` sends `global` alone.
 
+## When Discord rate-limits your bot
+
+When Discord [rate-limits](https://discord.com/developers/docs/topics/rate-limits) a route, `@discordjs/rest` holds the next request until the limit resets. A command deploy or a message send then waits, and the client doesn't throw. seedcord publishes `rateLimited` each time the client holds a request like that, and it logs the wait on the `bot` channel at debug level. An interaction callback, like a reply, a defer, or an update, doesn't trigger it because `@discordjs/rest` doesn't report that wait. A follow-up or an edit can trigger it.
+
+{/* prettier-ignore-start */}
+
+| field | type | what it holds |
+| --- | --- | --- |
+| `method` | `string` | the request's HTTP method |
+| `route` | `string` | the route with its ids replaced, like `/channels/:id/messages` |
+| `retryAfter` | `number` | how long the client waits, in ms |
+| `global` | `boolean` | true when the limit holds every request that your bot sends |
+
+{/* prettier-ignore-end */}
+
 ## Watching everything come in
 
-A trace of everything your bot receives helps when a command doesn't seem to run at all. seedcord publishes `anyInteraction` before routing an interaction and `eventDispatching` before running handlers for a client event.
+A trace of everything your bot receives helps when a command doesn't seem to run at all. seedcord publishes `anyInteraction` before routing an interaction and `eventDispatching` before running handlers for an event.
 
 ```ts twoslash title="src/subscribers/Trace.ts"
 import { Subscribe, Subscriber } from '@seedcord/gateway';
@@ -80,7 +97,7 @@ export class Trace extends Subscriber<'eventDispatching'> {
 
 `Trace` reads only `args.length`, which works for any event. `name` and `args` narrow together, so a check like `name === 'messageCreate'` gives you that event's own tuple in `args`.
 
-<Callout type="warning">
+<Callout type="note">
 
 seedcord publishes `eventDispatching` only when at least one handler is about to run. It doesn't publish it for an event with zero registered handlers, or for an event whose handlers were all `once` and have already run. The key is published before middleware runs, including when middleware later stops the dispatch.
 
@@ -90,7 +107,7 @@ seedcord publishes `eventDispatched` once the handlers finish. Its fields, inclu
 
 ## The two unhandled errors
 
-A throw from your handlers, gates, or middleware reaches the fault boundary, which catches and reports it. `unhandledInteractionError` and `unhandledEventError` cover a throw the boundary never sees, like one inside seedcord's own dispatch code ([report it](https://github.com/seedcord/seedcord/issues/new?template=bug_report.yml)). Both carry only `{ error: Error }`. Subscribe to them to hear about those failures in production, since your handlers' own reporting never sees them.
+A throw from your handlers, gates, or middleware reaches the fault boundary, which catches and reports it. `unhandledInteractionError` and `unhandledEventError` cover a throw the boundary never catches, like one inside seedcord's own dispatch code ([report it](https://github.com/seedcord/seedcord/issues/new?template=bug_report.yml)). Both have the `error`. `unhandledInteractionError` also has the `interactionId`, and `unhandledEventError` has the event's `name`. Subscribe to them to hear about those failures in production since your handlers' own reporting never receives them.
 
 ## The fault keys
 
@@ -101,7 +118,7 @@ These two keys carry a fault out of your bot, to a log service or a Discord chan
 | field | type | what it holds |
 | --- | --- | --- |
 | `uuid` | `UUID` | this fault, and the id the error card shows the user |
-| `dispatchId` | `string \| null` | the dispatch it came from, null on a process-level throw such as an unhandled rejection |
+| `dispatchId` | `string \| null` | the dispatch it came from, null on a process-level throw such as an unhandled rejection, and on a rejection inside [`waitUntil`](/built-ins/wait-until) |
 | `error` | `Error` | the throw itself |
 | `origin` | `string` | where it came from, for example `slash:ban` or `event:messageCreate:AutoMod` |
 | `guild` | `{ id, name }` | optional, the guild the dispatch ran in |
@@ -110,7 +127,7 @@ These two keys carry a fault out of your bot, to a log service or a Discord chan
 
 {/* prettier-ignore-end */}
 
-A reported `Notice` thrown from an autocomplete also publishes here, since [`FaultSource`](ref:core/FaultSource) only has shapes for interactions and events. Check `error` with `instanceof Notice` if your subscriber treats the two differently.
+A reported `Notice` thrown from an autocomplete also publishes here because [`FaultSource`](ref:core/FaultSource) only has shapes for interactions and events. Check `error` with `instanceof Notice` if your subscriber treats the two differently.
 
 seedcord publishes `handledException` on a [`Notice`](ref:core/Notice) with `report` true.
 
@@ -122,13 +139,13 @@ seedcord publishes `handledException` on a [`Notice`](ref:core/Notice) with `rep
 | `dispatchId` | `string` | the dispatch that reported it |
 | `origin` | `string` | the same shape `unknownException` has |
 | `denial` | [`Notice`](ref:core/Notice) | the Notice itself |
-| `source` | [`FaultSource`](ref:core/FaultSource) | where the throw came from, with `kind` of `interaction` or `event` (http only produces `interaction`) |
+| `source` | [`FaultSource`](ref:core/FaultSource) | where the throw came from, with `kind` of `interaction` or `event` |
 
 {/* prettier-ignore-end */}
 
-An event `origin` has a third segment with the handler's name, since one dispatch runs several of them.
+An event `origin` has a third segment with the handler's name, or the failing middleware's name, because one dispatch runs several of them.
 
-seedcord ships a subscriber for each of these keys and registers it for you. Each one [posts a card to a Discord webhook](/replying/reporting) once you set its environment variable.
+seedcord comes with a subscriber for each of these keys and registers it for you. Each one [posts a card to a Discord webhook](/replying/reporting) once you set its environment variable.
 
 ```txt title=".env"
 UNKNOWN_EXCEPTION_WEBHOOK_URL=https://discord.com/api/webhooks/...

@@ -1,5 +1,5 @@
+import { userAgentName } from '@seedcord/cli-prompts';
 import { resolveCommand } from 'package-manager-detector/commands';
-import { getUserAgent } from 'package-manager-detector/detect';
 
 import type { AgentName, ResolvedCommand } from 'package-manager-detector';
 
@@ -8,6 +8,7 @@ const FALLBACK: AgentName = 'npm';
 
 // the templates use the part of a resolved command in front of this placeholder
 const PROBE = 'dev';
+const FLAG_PROBE = '--flag';
 
 const LOCKFILE_ONLY_FLAG: Partial<Record<AgentName, string>> = {
     npm: '--package-lock-only',
@@ -18,11 +19,17 @@ export class PackageManager {
     public constructor(public readonly name: AgentName) {}
 
     public static running(): PackageManager {
-        return new PackageManager(getUserAgent() ?? FALLBACK);
+        return new PackageManager(userAgentName() ?? FALLBACK);
     }
 
     public runPrefix(): string {
         return this.prefixOf('run', `${this.name} run`);
+    }
+
+    // npm reads a flag after the script name as its own unless a -- comes first
+    public flagSeparator(): string {
+        const resolved = resolveCommand(this.name, 'run', [PROBE, FLAG_PROBE]);
+        return resolved?.args.includes('--') === true ? '-- ' : '';
     }
 
     public execPrefix(): string {

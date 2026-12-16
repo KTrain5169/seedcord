@@ -10,7 +10,7 @@ import { InteractionMiddleware } from '#handlers/interaction/InteractionMiddlewa
 import { SlashHandler } from '#handlers/interaction/SlashHandler';
 import { dispatchInteraction } from '#src/dispatch/dispatchInteraction';
 import { testCore } from '#tests/helpers/core';
-import { nullPathConfig, VALID_TOKEN } from '#tests/helpers/fixtures';
+import { folderlessConfig, VALID_TOKEN } from '#tests/helpers/fixtures';
 import { resolvedSlash } from '#tests/helpers/interactions';
 
 import type { InteractionMiddlewareConstructor } from '#handlers/constructors';
@@ -76,12 +76,11 @@ async function dispatchThrough(
     const middlewares = new MiddlewareRegistry<InteractionMiddlewareConstructor>(interactionMiddleware);
     for (const ctor of ctors) middlewares.register(ctor);
 
-    const execute = await dispatchInteraction({
+    await dispatchInteraction({
         resolved: resolvedSlash('guarded', Handler),
-        core: testCore(nullPathConfig, VALID_TOKEN),
+        core: testCore(folderlessConfig, VALID_TOKEN),
         middlewares
     });
-    await execute?.();
 }
 
 beforeEach(() => {
@@ -96,7 +95,7 @@ describe('the dispatch context on an http gate', () => {
         expect(seen).toEqual(['from-middleware']);
     });
 
-    it('leaves the key undefined when no middleware wrote it', async () => {
+    it("doesn't set the key when no middleware wrote it", async () => {
         await dispatchThrough(GuardedHandler);
 
         expect(seen).toEqual([undefined]);
@@ -136,7 +135,7 @@ describe('the dispatch context on a rendered notice', () => {
         Envapter.useSource(new PortableSource({}));
         await dispatchInteraction({
             resolved: resolvedSlash('guarded', Exploding),
-            core: testCore({ ...nullPathConfig, errors: { defaultError: RecordingCard } }, VALID_TOKEN),
+            core: testCore({ ...folderlessConfig, errors: { defaultError: RecordingCard } }, VALID_TOKEN),
             middlewares: new MiddlewareRegistry<InteractionMiddlewareConstructor>(interactionMiddleware)
         });
 

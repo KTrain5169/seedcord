@@ -3,6 +3,7 @@ import 'reflect-metadata';
 // Errors.ts registers the two notices thrown by a failed decode
 import '#customId/Errors';
 
+export type { API } from '@discordjs/core/http-only';
 export type { REST } from '@discordjs/rest';
 
 export type { MessageContextMenuRegistry, UserContextMenuRegistry } from '#registries/ContextMenuRegistry';
@@ -35,6 +36,9 @@ export {
 export { InteractionKind } from '#src/metadataKeys';
 export type { MiddlewareKind } from '#src/metadataKeys';
 
+export { WebhookEvents } from '#src/receiver/WebhookEvents';
+export type { WebhookEventName, WebhookEventPayloads } from '#src/receiver/WebhookEvents';
+
 export { RegisterInteractionMiddleware } from '#decorators/middleware';
 export type { InteractionMiddlewareOptions } from '#decorators/middleware';
 
@@ -42,15 +46,12 @@ export type { DispatchContext } from '#src/dispatch/DispatchContext';
 export type { DispatchOrigin } from '#src/dispatch/DispatchOrigin';
 export type { DispatchResult, EventDispatchResult, HandlerOutcome, HandlerResult } from '#src/dispatch/dispatchResult';
 
-export { BaseHandler } from '#src/handlers/BaseHandler';
-export { RepliableHandler } from '#src/handlers/RepliableHandler';
-
-export { BaseReplySender } from '#reply/BaseReplySender';
-export type { ModalLike } from '#reply/BaseReplySender';
+export type { BaseReplySender, ModalLike } from '#reply/BaseReplySender';
 
 export type { CoreBase } from '#interfaces/CoreBase';
 
 export { ShutdownPhase, StartupPhase } from '#src/lifecycle/phases';
+export { waitUntil } from '#src/requestScope';
 
 export { defineEffectGate, defineGate } from '#gates/Gate';
 export type {
@@ -61,7 +62,9 @@ export type {
     GuildPermissionsContext,
     RequiredOf
 } from '#gates/Gate';
+export type { WebhookEventGateContextBase } from '#gates/WebhookEventGateContextBase';
 export { and, or } from '#gates/combinators';
+export { Gated } from '#gates/Gated';
 export { DmOnly, GuildOnly, OwnerOnly } from '#gates/catalog/access';
 export { Cooldown, type CooldownOptions } from '#gates/catalog/Cooldown';
 export { RequireBotPermissions, RequirePermissions, RequireRole } from '#gates/catalog/permissions';
@@ -100,13 +103,12 @@ export type { AutocompleteOptions } from '#inputs/AutocompleteOptions';
 
 export { paginate } from '#pagination/paginate';
 export { type PageView } from '#pagination/PageView';
-export { PaginatorBase } from '#pagination/PaginatorBase';
-export type { PaginatorConfig } from '#pagination/PaginatorBase';
-export { ArraySourceBase, CursorSourceBase } from '#pagination/sources';
-export type { PageSourceBase } from '#pagination/sources';
+export type { PaginatorBase, PaginatorConfig } from '#pagination/PaginatorBase';
+export type { ArraySourceBase, CursorSourceBase, PageSourceBase } from '#pagination/sources';
 export type { ControlCosmetics, ControlKey, PaginatorControls } from '#pagination/Controls';
 export type { ItemRender, PageRender } from '#pagination/render';
 
+export { D1Driver } from '#src/kv/D1Driver';
 export { KeyvDriver } from '#src/kv/KeyvDriver';
 export type { Kv, Storable } from '#src/kv/Kv';
 export type { KvCollection, Stored } from '#src/kv/KvCollection';

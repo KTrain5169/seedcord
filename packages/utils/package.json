@@ -1,6 +1,6 @@
 {
     "name": "@seedcord/utils",
-    "version": "0.9.2",
+    "version": "1.0.0-rc.0",
     "description": "Type helpers and small functions used across seedcord",
     "keywords": [
         "discord-bot",
@@ -38,6 +38,18 @@
                 "types": "./dist/internal.index.d.mts",
                 "default": "./dist/internal.index.mjs"
             }
+        },
+        "./internal/http": {
+            "import": {
+                "types": "./dist/http-internal.index.d.mts",
+                "default": "./dist/http-internal.index.mjs"
+            }
+        },
+        "./internal/crypto": {
+            "import": {
+                "types": "./dist/crypto-internal.index.d.mts",
+                "default": "./dist/crypto-internal.index.mjs"
+            }
         }
     },
     "publishConfig": {
@@ -58,14 +70,19 @@
         "@seedcord/errors": "workspace:^",
         "@seedcord/types": "workspace:^",
         "discord-api-types": "catalog:deps",
+        "es-toolkit": "catalog:deps",
+        "picomatch": "^4.0.7",
+        "std-env": "catalog:deps",
         "type-fest": "catalog:deps"
     },
     "devDependencies": {
+        "@discordjs/rest": "catalog:deps",
         "@seedcord/eslint-config": "workspace:^",
         "@seedcord/prose": "workspace:^",
         "@seedcord/tsconfig": "workspace:^",
         "@seedcord/tsdown-config": "workspace:^",
         "@seedcord/vite-config": "workspace:^",
+        "@types/picomatch": "^4.0.3",
         "discord.js": "catalog:peer"
     },
     "peerDependencies": {

@@ -22,7 +22,7 @@ const GATEWAY: PackageCatalogEntry = {
     ]
 };
 
-// AnyHandlerCtor is a forgotten type. the sidebar leaves it out and signatures link to it
+// AnyHandlerCtor is a forgotten type. the sidebar doesn't list it and signatures link to it
 const PAGES: NavigationEntityItem[] = [
     { id: 'gated', label: 'Gated', href: '/packages/gateway/0.7.1/functions/gated' },
     { id: 'any-handler-ctor', label: 'AnyHandlerCtor', href: '/packages/gateway/0.7.1/types/any-handler-ctor' },
@@ -42,7 +42,8 @@ const { default: sitemap } = await import('#src/app/sitemap');
 
 describe('sitemap', () => {
     it('lists each package page at its latest url and leaves re-exports to their own package', async () => {
-        const urls = (await sitemap()).map((entry) => entry.url);
+        const entries = await sitemap();
+        const urls = entries.map((entry) => entry.url);
 
         expect(urls).toEqual([
             'https://seedcord.org/docs',

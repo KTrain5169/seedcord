@@ -1,49 +1,62 @@
 import { dirname } from 'node:path';
 
-import { HostListenHost } from '@seedcord/types/internal';
+import { HostDevServer, HostDevUrl, HostListenHost } from '@seedcord/types/internal';
 import { createServerModuleRunner } from 'vite';
 
-import { listenHostFor } from '#commands/dev/tunnel/listenHost';
-import { rethrowVitePluginError } from '#core/config/vitePlugins';
-import { BOT_ENVIRONMENT, botEnvironment } from '#core/modules/botEnvironment';
+import { listenHostFor, stableUrlOf } from '#commands/dev/tunnel/listenHost';
+import { botEnvironment } from '#core/modules/botEnvironment';
 import { envBootstrap } from '#core/modules/envBootstrap';
-import { openViteServer } from '#core/modules/openViteServer';
+import { Preload } from '#core/modules/Preload';
 import { RunnerModuleLoader } from '#core/modules/RunnerModuleLoader';
-import { mergeViteConfig } from '#core/modules/userCodeConfig';
 
 import { BaseDevRuntime } from './BaseDevRuntime';
 import { serverViteConfig } from './devServerConfig';
 import { InstanceLifecycle } from './InstanceLifecycle';
 
+import type { ResolvedServerTarget } from '#core/config/schema';
 import type { StartedRuntime } from './BaseDevRuntime';
-import type { DevRuntimeContext } from './DevRuntime';
+import type { DevRuntimeContext, DevRuntimeLoadResult } from './DevRuntime';
 import type { SeedcordInstance } from '@seedcord/types/internal';
 
-export class ServerDevRuntime extends BaseDevRuntime {
+export class ServerDevRuntime extends BaseDevRuntime<ResolvedServerTarget> {
     private readonly lifecycle = new InstanceLifecycle();
+    private readonly preload = new Preload(this.config.target.preload);
 
     protected async open(context: DevRuntimeContext, resources: AsyncDisposableStack): Promise<StartedRuntime> {
-        const hmr = this.openHmr(context, BOT_ENVIRONMENT, resources);
-        const server = await openViteServer(
+        const { config } = this;
+        const hmr = this.openHmr(context, resources);
+
+        const pageServer = await this.openPageServer(
+            context,
             resources,
-            mergeViteConfig(serverViteConfig(context.config, context.files.layout), {
-                mode: context.config.viteMode,
-                plugins: [
-                    envBootstrap({ runtime: 'node', directory: dirname(context.config.configFile) }),
-                    hmr.plugin,
-                    context.config.vitePlugins.create()
-                ]
-            })
-        ).catch(rethrowVitePluginError);
-        const modules = resources.use(
-            new RunnerModuleLoader(createServerModuleRunner(botEnvironment(server.environments)))
+            (sockets) => serverViteConfig(config, context.files.layout, sockets),
+            [
+                envBootstrap({ runtime: 'node', directory: dirname(config.configFile) }),
+                hmr.plugin,
+                context.files.client.vitePlugin({ edge: false }),
+                config.vitePlugins.create()
+            ]
         );
+
+        const modules = resources.use(
+            new RunnerModuleLoader(createServerModuleRunner(botEnvironment(pageServer.vite.environments)))
+        );
+
         await modules.bindEnv();
-        return { context, modules, hmr, resources };
+        return { context, modules, hmr, pageServer, resources };
+    }
+
+    public override async loadEntry(): Promise<DevRuntimeLoadResult> {
+        await this.preload.importWith(this.require('loadEntry').modules);
+        return super.loadEntry();
     }
 
     public startBot(instance: SeedcordInstance): Promise<string | undefined> {
-        instance[HostListenHost] = listenHostFor(this.require('startBot').context.config.tunnel);
+        const { pageServer } = this.require('startBot');
+        const { tunnel } = this.config;
+        instance[HostListenHost] = listenHostFor(tunnel);
+        instance[HostDevUrl] = stableUrlOf(tunnel);
+        instance[HostDevServer] = pageServer;
         return this.lifecycle.start(instance);
     }
 

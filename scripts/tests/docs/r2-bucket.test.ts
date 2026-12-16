@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import { HttpStatus } from '@seedcord/utils/internal/http';
 import { describe, expect, it, vi } from 'vite-plus/test';
 
 import { R2Bucket } from '#src/docs/R2Bucket';
@@ -28,7 +29,7 @@ const indexJson: IndexJson = {
     }
 };
 
-const notFound = Object.assign(new Error('missing'), { $metadata: { httpStatusCode: 404 } });
+const notFound = Object.assign(new Error('missing'), { $metadata: { httpStatusCode: HttpStatus.NotFound } });
 
 function stub(...replies: (object | Error)[]): { sent: SentCommand[]; client: S3Client } {
     const sent: SentCommand[] = [];
@@ -116,7 +117,7 @@ describe('R2Bucket objects', () => {
 });
 
 describe('R2Bucket site files', () => {
-    it('uploads a rendered page with no artifact headers', async () => {
+    it('uploads a rendered page without artifact headers', async () => {
         const { sent, client } = stub({});
 
         await new R2Bucket(client, 'site').putFile('index.html', path.join(process.cwd(), 'package.json'));

@@ -2,16 +2,26 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { NEXT_GUIDE } from '@seedcord/brand';
-import { embedding, GUIDE_SECTIONS_PATH, GUIDE_VECTORS_PATH, QUESTION_RULE } from '@seedcord/docs-search';
+import {
+    embedding,
+    GUIDE_ASK_SECTIONS_PARAM,
+    GUIDE_SECTIONS_PATH,
+    GUIDE_VECTORS_PATH,
+    QUESTION_RULE
+} from '@seedcord/docs-search';
 import { GUIDE as guideSite } from '@seedcord/ui/sites';
+import { HttpStatus } from '@seedcord/utils/internal/http';
 import { parse } from 'jsonc-parser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { GuideAnswers } from '#lib/GuideAnswers';
+import { PAGE_SECTIONS } from '#lib/pageSections';
+import { TwinSections } from '#lib/TwinSections';
 
 // eslint-disable-next-line no-restricted-imports -- the app root has no alias
 import handler from '../worker';
 
+import type { GuideHit } from '@seedcord/docs-search';
 import type { Unstable_RawConfig } from 'wrangler';
 
 type Env = Parameters<typeof handler.fetch>[1];
@@ -25,8 +35,6 @@ function serving(response: Response): Env {
     return { ...PAGES_ONLY, ASSETS: { fetch: () => Promise.resolve(response) } };
 }
 
-const NOT_FOUND = 404;
-
 // only the paths the export actually wrote answer
 function recording(...present: string[]): Env & { asked: string[] } {
     const asked: string[] = [];
@@ -37,7 +45,8 @@ function recording(...present: string[]): Env & { asked: string[] } {
             fetch: (request: Request) => {
                 const { pathname } = new URL(request.url);
                 asked.push(pathname);
-                if (!present.includes(pathname)) return Promise.resolve(new Response('', { status: NOT_FOUND }));
+                if (!present.includes(pathname))
+                    return Promise.resolve(new Response('', { status: HttpStatus.NotFound }));
                 return Promise.resolve(new Response('# Options\n', { headers: { 'content-type': MARKDOWN } }));
             }
         }
@@ -104,7 +113,7 @@ describe('the guide worker', () => {
         expect(response.headers.get('Link')).toContain('</guide/llms.txt>; rel="describedby"');
     });
 
-    it('leaves the Link header off an asset that is not a page', async () => {
+    it("doesn't set the Link header on an asset that is not a page", async () => {
         const png = new Response('', { headers: { 'content-type': 'image/png' } });
 
         const response = await get('/some.png', serving(png));
@@ -133,7 +142,7 @@ describe('the guide worker', () => {
         const response = await get('/commands/options.png', assets);
 
         expect(assets.asked).toEqual(['/guide/commands/options.png', '/guide/og/commands/options.png']);
-        expect(response.status).toBe(200);
+        expect(response.status).toBe(HttpStatus.Ok);
     });
 
     it('serves the root markdown and card at index', async () => {
@@ -148,7 +157,7 @@ describe('the guide worker', () => {
     });
 
     // a screenshot added to public/ keeps its own url
-    it('leaves a real file alone', async () => {
+    it("doesn't rewrite the path of a real file", async () => {
         const assets = recording('/guide/portal-token.png');
 
         await get('/portal-token.png', assets);
@@ -179,7 +188,7 @@ describe('the guide worker', () => {
 
         const response = await send(asking('/llms.txt', 'text/markdown, text/plain, */*'), assets);
 
-        expect(response.status).toBe(200);
+        expect(response.status).toBe(HttpStatus.Ok);
         expect(assets.asked).toEqual(['/guide/llms/llms.txt.md', '/guide/llms.txt']);
     });
 
@@ -188,7 +197,7 @@ describe('the guide worker', () => {
 
         const response = await send(asking('/dev-narrow-layout.webp', 'text/markdown, */*'), assets);
 
-        expect(response.status).toBe(200);
+        expect(response.status).toBe(HttpStatus.Ok);
     });
 
     it('reads the q value that ranks markdown above html', async () => {
@@ -222,7 +231,7 @@ describe('the guide worker', () => {
     });
 
     // Vary splits a cache entry per accept header
-    it('leaves Vary off an asset that never negotiates', async () => {
+    it("doesn't set Vary on an asset that never negotiates", async () => {
         const script = new Response('', { headers: { 'content-type': 'application/javascript' } });
 
         const response = await get('/_next/static/chunk.js', serving(script));
@@ -231,11 +240,14 @@ describe('the guide worker', () => {
     });
 
     it('turns the redirect onto the trailing slash into a permanent one', async () => {
-        const temporary = new Response(null, { status: 307, headers: { location: '/guide/tooling/' } });
+        const temporary = new Response(null, {
+            status: HttpStatus.TemporaryRedirect,
+            headers: { location: '/guide/tooling/' }
+        });
 
         const response = await get('/tooling', serving(temporary));
 
-        expect(response.status).toBe(308);
+        expect(response.status).toBe(HttpStatus.PermanentRedirect);
         expect(response.headers.get('location')).toBe('/guide/tooling/');
     });
 
@@ -246,17 +258,19 @@ describe('the guide worker', () => {
         assets.ASSETS.fetch = (request) =>
             new URL(request.url).pathname === encoded
                 ? served(request)
-                : Promise.resolve(new Response(null, { status: 307, headers: { location: encoded } }));
+                : Promise.resolve(
+                      new Response(null, { status: HttpStatus.TemporaryRedirect, headers: { location: encoded } })
+                  );
 
         const response = await get('/__next.$oc$slug.txt', assets);
 
-        expect(response.status).toBe(200);
+        expect(response.status).toBe(HttpStatus.Ok);
     });
 
     it('sends a renamed page to where it moved', async () => {
         const response = await get('/throwing/faults/', recording());
 
-        expect(response.status).toBe(308);
+        expect(response.status).toBe(HttpStatus.PermanentRedirect);
         expect(response.headers.get('location')).toBe('/guide/replying/faults/');
     });
 
@@ -268,10 +282,10 @@ describe('the guide worker', () => {
         expect(assets.asked).toEqual([]);
     });
 
-    it('leaves a live page alone', async () => {
+    it("doesn't redirect a live page", async () => {
         const response = await get('/commands/options/', serving(html()));
 
-        expect(response.status).toBe(200);
+        expect(response.status).toBe(HttpStatus.Ok);
     });
 
     it('sends a renamed page twin to the new twin without asking for the file', async () => {
@@ -279,7 +293,7 @@ describe('the guide worker', () => {
 
         const response = await get('/gates/permissions.md', assets);
 
-        expect(response.status).toBe(308);
+        expect(response.status).toBe(HttpStatus.PermanentRedirect);
         expect(response.headers.get('location')).toBe('/guide/checks/permissions.md');
         expect(assets.asked).toEqual([]);
     });
@@ -289,7 +303,7 @@ describe('the ask endpoint', () => {
     const SECTIONS = [
         { path: '/components/buttons', tab: 'Components', page: 'Buttons', text: 'buttons' },
         {
-            path: '/checks/cooldown#the-duration',
+            path: '/checks/cooldown/#the-duration',
             tab: 'Checks',
             page: 'Cooldowns',
             heading: 'The duration',
@@ -299,22 +313,40 @@ describe('the ask endpoint', () => {
     const toward = (axis: number): number[] =>
         Array.from({ length: embedding.dimensions }, (_, index) => (index === axis ? 1 : 0));
 
-    function searching({ allowed = true, aiError }: { allowed?: boolean; aiError?: Error } = {}): Env & {
+    const THE_DURATION = 'Pass `ms` to set it.\n\n### In seconds\n\nDivide by 1000.';
+
+    function searching({
+        allowed = true,
+        aiError,
+        duration = THE_DURATION
+    }: { allowed?: boolean; aiError?: Error; duration?: string } = {}): Env & {
         embedded: string[];
     } {
         const embedded: string[] = [];
         const files: Record<string, () => Response> = {
             [`/guide${GUIDE_SECTIONS_PATH}`]: () => Response.json(SECTIONS),
-            [`/guide${GUIDE_VECTORS_PATH}`]: () => new Response(new Float32Array([...toward(0), ...toward(1)]).buffer)
+            [`/guide${GUIDE_VECTORS_PATH}`]: () => new Response(new Float32Array([...toward(0), ...toward(1)]).buffer),
+            [`/guide${PAGE_SECTIONS.exportPath('/checks/cooldown/')}`]: () =>
+                Response.json(
+                    new TwinSections(
+                        { description: 'Limit a command.', body: `## The duration\n\n${duration}\n` },
+                        1000
+                    ).cut()
+                )
         };
         return {
             embedded,
-            ASSETS: { fetch: (request) => Promise.resolve(files[new URL(request.url).pathname]?.() ?? new Response()) },
+            ASSETS: {
+                fetch: (request) =>
+                    Promise.resolve(
+                        files[new URL(request.url).pathname]?.() ?? new Response('', { status: HttpStatus.NotFound })
+                    )
+            },
             AI: {
-                run: (_, { text }) => {
+                run: (_, { input }) => {
                     if (aiError) return Promise.reject(aiError);
-                    embedded.push(...text);
-                    return Promise.resolve({ data: [toward(1)] });
+                    embedded.push(...input);
+                    return Promise.resolve({ data: [{ embedding: toward(1) }] });
                 }
             },
             ASK_LIMIT: { limit: () => Promise.resolve({ success: allowed }) }
@@ -337,12 +369,67 @@ describe('the ask endpoint', () => {
         expect(existsSync(resolve(import.meta.dirname, `../src/app${GUIDE_SECTIONS_PATH}/route.ts`))).toBe(true);
     });
 
+    it('reads the text of each page from the path its route exports to', () => {
+        const route = `../src/app/${PAGE_SECTIONS.directory}/[...slug]/route.ts`;
+
+        expect(existsSync(resolve(import.meta.dirname, route))).toBe(true);
+    });
+
     it('answers with the closest sections and lets any site read them', async () => {
         const response = await get('/api/ask?q=how+long+is+a+cooldown', searching());
 
         expect(response.headers.get('access-control-allow-origin')).toBe('*');
         expect(await response.json()).toEqual([
-            { path: '/checks/cooldown#the-duration', tab: 'Checks', page: 'Cooldowns', heading: 'The duration' }
+            { path: '/checks/cooldown/#the-duration', tab: 'Checks', page: 'Cooldowns', heading: 'The duration' }
+        ]);
+    });
+
+    it('adds the text of each section when the asker passes the sections flag', async () => {
+        const response = await get(`/api/ask?q=how+long+is+a+cooldown&${GUIDE_ASK_SECTIONS_PARAM}`, searching());
+
+        expect(await response.json()).toEqual([
+            {
+                path: '/checks/cooldown/#the-duration',
+                tab: 'Checks',
+                page: 'Cooldowns',
+                heading: 'The duration',
+                section: { markdown: THE_DURATION, truncated: false }
+            }
+        ]);
+    });
+
+    it.each([
+        ['without', '/api/ask?q=how+long+is+a+cooldown'],
+        ['with', `/api/ask?q=how+long+is+a+cooldown&${GUIDE_ASK_SECTIONS_PARAM}`]
+    ])('reuses the ranking cached %s sections, and reads the sections the current deploy has', async (_, first) => {
+        const redeployed = searching({ duration: 'Pass `seconds` to set it.' });
+
+        await get(first, searching());
+        await Promise.all(pending.splice(0));
+        const response = await get(`/api/ask?q=how+long+is+a+cooldown&${GUIDE_ASK_SECTIONS_PARAM}`, redeployed);
+
+        expect(redeployed.embedded).toEqual([]);
+        expect(await response.json()).toEqual([
+            expect.objectContaining({ section: { markdown: 'Pass `seconds` to set it.', truncated: false } })
+        ]);
+    });
+
+    it('folds a hit into the hit whose section prints it, at the better of the two ranks', async () => {
+        const hit = (path: string, heading?: string): GuideHit => ({
+            path,
+            tab: 'Checks',
+            page: 'Cooldowns',
+            ...(heading !== undefined && { heading })
+        });
+        const answer = await new GuideAnswers(searching()).withSections([
+            hit('/checks/cooldown/#in-seconds', 'In seconds'),
+            hit('/checks/cooldown/'),
+            hit('/checks/cooldown/#the-duration', 'The duration')
+        ]);
+
+        expect(answer.map(({ path, section }) => [path, section.markdown])).toEqual([
+            ['/checks/cooldown/#the-duration', THE_DURATION],
+            ['/checks/cooldown/', 'Limit a command.']
         ]);
     });
 
@@ -362,14 +449,16 @@ describe('the ask endpoint', () => {
         await Promise.all(pending.splice(0));
         const again = await get('/api/ask?q=+make+a+button+', env);
 
-        expect(again.status).toBe(200);
+        expect(again.status).toBe(HttpStatus.Ok);
         expect(env.embedded).toHaveLength(1);
     });
 
     it('refuses a question parseQuestion rejects without embedding it', async () => {
         const env = searching();
 
-        expect((await get('/api/ask?q=k', env)).status).toBe(400);
+        const { status } = await get('/api/ask?q=k', env);
+
+        expect(status).toBe(HttpStatus.BadRequest);
         expect(env.embedded).toEqual([]);
     });
 
@@ -380,7 +469,7 @@ describe('the ask endpoint', () => {
         const response = await get('/api/ask?q=button', searching({ aiError: usedUp }));
         vi.useRealTimers();
 
-        expect(response.status).toBe(503);
+        expect(response.status).toBe(HttpStatus.ServiceUnavailable);
         expect(response.headers.get('retry-after')).toBe(String(7 * 60 * 60));
         expect(response.headers.get('access-control-allow-origin')).toBe('*');
         expect(await response.json()).toEqual({ error: 'The guide search hit its daily limit. Try again in 7 hours.' });
@@ -392,11 +481,11 @@ describe('the ask endpoint', () => {
         await expect(new GuideAnswers(env).ask(' how long is  a cooldown ')).resolves.toEqual({
             hits: [
                 {
-                    path: '/checks/cooldown#the-duration',
+                    path: '/checks/cooldown/#the-duration',
                     tab: 'Checks',
                     page: 'Cooldowns',
                     heading: 'The duration',
-                    url: guideSite.at('/checks/cooldown#the-duration'),
+                    url: guideSite.at('/checks/cooldown/#the-duration'),
                     by: 'meaning'
                 }
             ]
@@ -420,7 +509,7 @@ describe('the ask endpoint', () => {
 
         const response = await get('/api/ask?q=button', env);
 
-        expect(response.status).toBe(429);
+        expect(response.status).toBe(HttpStatus.TooManyRequests);
         expect(env.embedded).toEqual([]);
 
         const config = wranglerConfig();

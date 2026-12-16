@@ -1,7 +1,7 @@
 import {
     bucketOf,
     DEPENDENCIES,
-    HEADING,
+    headingFor,
     headingOf,
     MARKER,
     NESTED_START,
@@ -9,13 +9,16 @@ import {
     SECTION_START,
     splitEntries,
     textBeforeFirstEntry,
-    VERSION_START
+    VERSION_START,
+    versionOf
 } from '#src/release/changelog-format';
 
 import type { Bucket } from '#src/release/changelog-format';
 
-const DEPENDENCY = /^- `[^`]+` (?:\S+ → \S+|\S+ \(new\))$/;
+const DEPENDENCY = /^- `([^`]+)` (?:(\S+) → \S+|\S+ \(new\))$/;
 const NOTE = /^---$/m;
+// changesets writes this into an empty entry
+const NO_CHANGES = 'No changes in this release.';
 const LEADING_MARKER = `- ${MARKER} `;
 
 export class ChangelogSections {
@@ -44,16 +47,19 @@ function regroupVersion(chunk: string): string {
 }
 
 function regroupHead(head: string): string | undefined {
+    const version = versionOf(head);
     const firstLineEnd = head.indexOf('\n');
-    if (firstLineEnd === -1) return undefined;
+    if (version === undefined || firstLineEnd === -1) return undefined;
 
     const sections = head
         .slice(firstLineEnd + 1)
+        .replace(NO_CHANGES, '')
         .split(SECTION_START)
         .filter((section) => section.trim() !== '');
+    if (sections.length === 0) return undefined;
 
     const buckets = new Map<Bucket, string[]>();
-    const dependencies: string[] = [];
+    const dependencies = new Map<string, string>();
 
     for (const section of sections) {
         const bucket = bucketOf(headingOf(section));
@@ -66,8 +72,9 @@ function regroupHead(head: string): string | undefined {
         const body = [own, ...nested.map((part) => part.slice(part.indexOf('\n') + 1))].join('');
 
         for (const entry of splitEntries(body)) {
-            if (DEPENDENCY.test(entry)) {
-                dependencies.push(entry);
+            const dependency = DEPENDENCY.exec(entry);
+            if (dependency) {
+                addDependency(dependencies, entry, dependency);
                 continue;
             }
 
@@ -78,18 +85,31 @@ function regroupHead(head: string): string | undefined {
         }
     }
 
-    const blocks = ORDER.filter((bucket) => buckets.has(bucket) || (bucket === 'patch' && dependencies.length > 0)).map(
-        (bucket) => block(bucket, buckets.get(bucket) ?? [], bucket === 'patch' ? dependencies : [])
+    const blocks = ORDER.filter((bucket) => buckets.has(bucket) || (bucket === 'patch' && dependencies.size > 0)).map(
+        (bucket) =>
+            block(
+                headingFor(bucket, version),
+                buckets.get(bucket) ?? [],
+                bucket === 'patch' ? [...dependencies.values()] : []
+            )
     );
 
     return `${head.slice(0, firstLineEnd)}\n\n${blocks.join('\n')}\n`;
 }
 
-function block(bucket: Bucket, entries: readonly string[], dependencies: readonly string[]): string {
+// lines further down come from older prereleases
+function addDependency(dependencies: Map<string, string>, entry: string, [, name = '', from]: RegExpExecArray): void {
+    const newer = dependencies.get(name);
+
+    if (newer === undefined) dependencies.set(name, entry);
+    else if (from !== undefined) dependencies.set(name, newer.replace(/ \S+ →/, ` ${from} →`));
+}
+
+function block(heading: string, entries: readonly string[], dependencies: readonly string[]): string {
     const own = entries.length > 0 ? `${joinEntries(entries)}\n` : '';
     const nested = dependencies.length > 0 ? `${own ? '\n' : ''}${DEPENDENCIES}\n\n${dependencies.join('\n')}\n` : '';
 
-    return `${HEADING[bucket]}\n\n${own}${nested}`;
+    return `${heading}\n\n${own}${nested}`;
 }
 
 // older entries carry continuation paragraphs, and prettier puts a blank line after one

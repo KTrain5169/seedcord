@@ -1,5 +1,67 @@
 # create-seedcord
 
+## 0.8.1-rc.0
+
+### 🩹 Patch
+
+- New projects no longer start with `subscribers: { path: null }` in `bot.ts`. ([#500](https://github.com/seedcord/seedcord/pull/500))
+- A new bot now installs each package that seedcord takes as a peer, like `discord.js` and `vite`, at the major that seedcord supports. ([#463](https://github.com/seedcord/seedcord/pull/463))
+- Fixed the `/ping` command that a new project starts with. It reported a one-way time as its roundtrip, and now measures from the interaction to its reply. ([`b283cfe`](https://github.com/seedcord/seedcord/commit/b283cfe2f21f11cdfcf4842bbc34e18823271f9a))
+- Fixed a bug where a release candidate of `create-seedcord` installed the stable seedcord packages into a new project. It now installs from the `next` tag, the same as a `-next` prerelease. ([#503](https://github.com/seedcord/seedcord/pull/503))
+
+## 0.8.0
+
+### ✨ Minor
+
+- `create-seedcord` now asks whether the seedcord CLI can send anonymous usage data, shows the event it would send, and sends its own `create` event after a yes. It doesn't ask in CI or under a coding agent. ([#496](https://github.com/seedcord/seedcord/pull/496))
+
+### 🩹 Patch
+
+- A new project's `AGENTS.md` now tells agents that `seedcord ask --full` prints the text of each matching section. ([#489](https://github.com/seedcord/seedcord/pull/489), thanks [@camdzic](https://github.com/camdzic))
+- Edge projects now install cf 1.0.0-rc.7. ([`719c849`](https://github.com/seedcord/seedcord/commit/719c849a6ecd78a407d5a3c1429ddc0370b3fa23))
+- The interview now skips its prompts in more CI setups, like a Jenkins job, which doesn't set `CI`. It also skips them on a terminal that reports zero columns. ([#496](https://github.com/seedcord/seedcord/pull/496))
+- New bots now install `vite@^8.4.0` because `seedcord` needs vite 8.4 or later. ([#491](https://github.com/seedcord/seedcord/pull/491))
+- Updated the license year to 2027 and added credits to the README. ([`4a1637a`](https://github.com/seedcord/seedcord/commit/4a1637a132fa7559cb0582437af284e60dfabf7b))
+
+## 0.7.3-next.1
+
+### 🩹 Patch
+
+- Bump the license copyright year to 2027. Also add creds to READMEs ([`4a1637a`](https://github.com/seedcord/seedcord/commit/4a1637a132fa7559cb0582437af284e60dfabf7b))
+
+## 0.7.3-next.0
+
+### 🩹 Patch
+
+- `init()` is now marked `override` as `init()` is optional on `Plugin` in `@seedcord/core`. ([`b38e7c5`](https://github.com/seedcord/seedcord/commit/b38e7c549022e684a636757ee89538f2318e55e2))
+
+## 0.7.2
+
+### 🩹 Patch
+
+- A new edge bot now gets the newest `cf` 1.0 and `@cloudflare/vite-plugin` 2.0 releases. It used to get `1.0.0-rc.0` and `2.0.0-rc.0`. ([`5333349`](https://github.com/seedcord/seedcord/commit/53333493fbecf6e4e1d4c32a923f93d4ee48a0f0))
+
+## 0.7.1
+
+### 🩹 Patch
+
+- A new bot's summary now ends with a link to the seedcord Discord server, under the guide link. ([`977015c`](https://github.com/seedcord/seedcord/commit/977015c51998ec4d788f07baa0da97351a7c246f))
+
+## 0.7.0
+
+### ✨ Minor
+
+- A new bot now has an `emojis` script, which runs `seedcord emojis`. ([#474](https://github.com/seedcord/seedcord/pull/474))
+
+### 🩹 Patch
+
+- A new edge bot now gets `@cloudflare/vite-plugin@2.0.0-rc.0` and `cf@1.0.0-rc.0`. ([#468](https://github.com/seedcord/seedcord/pull/468))
+- A new project's `seedcord.config.ts` now puts `idleAnimation` and `hmr` under `dev`. ([#472](https://github.com/seedcord/seedcord/pull/472))
+- Reworded error messages, CLI output, and TSDoc in plainer English. ([#449](https://github.com/seedcord/seedcord/pull/449))
+- Fixed `create-seedcord`, `seedcord make`, and `seedcord commands` waiting for Enter before they exit on Windows. ([#466](https://github.com/seedcord/seedcord/pull/466), thanks [@camdzic](https://github.com/camdzic))
+- The `AGENTS.md` in a new project now tells a coding agent to run `ask` before it writes a helper, to finish with the `check` script, and to read a seedcord package's changelog before bumping it. ([`f04820a`](https://github.com/seedcord/seedcord/commit/f04820a6791557bc213e0c2e7c8dad3135738880))
+- Replaced hand-written types and helpers with the ones from `type-fest` and `es-toolkit`. ([#453](https://github.com/seedcord/seedcord/pull/453))
+
 ## 0.6.1
 
 ### 🩹 Patch

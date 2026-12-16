@@ -1,6 +1,6 @@
 {
     "name": "discord-component-embed",
-    "version": "1.1.0",
+    "version": "1.1.2",
     "description": "Build and check Discord component embed link previews, with JSX or plain functions, in any framework.",
     "keywords": [
         "astro",
@@ -14,17 +14,20 @@
         "jsx",
         "link-preview",
         "link-previews",
+        "nextjs",
+        "nuxt",
         "open-graph",
         "preact",
         "react",
         "solid",
         "solidjs",
         "svelte",
+        "sveltekit",
         "unfurl",
         "validator",
         "vue"
     ],
-    "homepage": "https://github.com/seedcord/seedcord/tree/next/packages/discord-component-embed#readme",
+    "homepage": "https://seedcord.org/docs/packages/discord-component-embed/latest",
     "bugs": "https://github.com/seedcord/seedcord/issues",
     "license": "Apache-2.0",
     "author": "Dhruv <materwelondhruv@gmail.com> (https://materwelon.dev)",
@@ -95,7 +98,7 @@
         "@types/react": "catalog:react",
         "@types/react-dom": "catalog:react",
         "discord-api-types": "catalog:deps",
-        "preact": "^11.0.0",
+        "preact": "^11.3.0",
         "react": "catalog:react",
         "react-dom": "catalog:react"
     },

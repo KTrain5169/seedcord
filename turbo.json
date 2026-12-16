@@ -22,8 +22,12 @@
                 "@seedcord/gateway#build",
                 "@seedcord/http#build",
                 "@seedcord/logger#build",
-                "@seedcord/plugin-kysely-postgres#build",
+                "@seedcord/plugin-i18n#build",
+                "@seedcord/plugin-kysely#build",
+                "@seedcord/plugin-linked-roles#build",
                 "@seedcord/plugin-mongoose#build",
+                "@seedcord/plugin-oauth#build",
+                "@seedcord/plugin-otel#build",
                 "@seedcord/plugin-tasks#build",
                 "@seedcord/types#build",
                 "@seedcord/utils#build",
@@ -68,6 +72,9 @@
         "//#check:catalog": {
             "inputs": ["scripts/src/**/*.ts", "pnpm-workspace.yaml", "**/package.json"]
         },
+        "//#check:published-deps": {
+            "cache": false
+        },
         "//#lint:changesets": {
             "inputs": [".changeset/*.md", "scripts/src/**/*.ts", "**/package.json"]
         },
@@ -82,7 +89,7 @@
             "inputs": ["**/*.{md,mdx,ts,tsx,yml,yaml}", ".vale.ini", "tooling/prose/**"]
         },
         "//#knip": {
-            "inputs": ["**/*.{ts,tsx,mts,cts,js,mjs,json}", "knip.json"]
+            "inputs": ["**/*.{ts,tsx,mts,cts,js,mjs,json}", "knip.ts"]
         },
         "//#react-doctor": {
             "inputs": ["apps/**/*.{ts,tsx}", "tooling/ui/**/*.{ts,tsx}", "cli/**/*.tsx", "doctor.config.ts"]

@@ -3,10 +3,10 @@ import { paint } from '@seedcord/errors';
 
 import { LOAD_STEPS, loadCodeScopes } from '#commands/commands/codeScopes';
 import { DiscordSession } from '#commands/commands/DiscordSession';
-import { defaultRunnerDeps } from '#commands/commands/runnerDeps';
+import { defaultRunnerDeps } from '#core/discord/runnerDeps';
 
 import type { Scan } from '#commands/commands/DiscordSession';
-import type { RunnerDeps } from '#commands/commands/runnerDeps';
+import type { RunnerDeps } from '#core/discord/runnerDeps';
 import type { Steps } from '#core/output/Steps';
 import type { ListPresenter } from './ListPresenter';
 import type { APIApplicationCommand } from 'discord-api-types/v10';
@@ -53,7 +53,11 @@ export class ListRunner {
 
     public async read(steps: Steps<ListStep>, scope = NO_EXTRA_GUILDS): Promise<Listing> {
         const { instance, scopes } = await loadCodeScopes(steps, this.deps, process.cwd());
-        const codeGuildIds = [...(scopes?.keys() ?? [])].filter((id) => id !== GLOBAL_ID);
+        const codeGuildIds =
+            scopes
+                ?.keys()
+                .filter((id) => id !== GLOBAL_ID)
+                .toArray() ?? [];
 
         const { session, scan } = await steps.step('read discord', async () => {
             const session = await DiscordSession.open(this.deps.openDiscord(instance));

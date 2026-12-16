@@ -1,5 +1,44 @@
 # @seedcord/eslint-config
 
+## 3.1.0
+
+### ✨ Minor
+
+- The config now depends on eslint-plugin-unicorn 80, so its rules may report code that passed before. The optional Tailwind and MDX plugin peers now need their latest minors. ([`719c849`](https://github.com/seedcord/seedcord/commit/719c849a6ecd78a407d5a3c1429ddc0370b3fa23))
+
+### 🩹 Patch
+
+- Updated the license year to 2027 and added credits to the README. ([`4a1637a`](https://github.com/seedcord/seedcord/commit/4a1637a132fa7559cb0582437af284e60dfabf7b))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/eslint-plugin` 0.5.3-next.0 → 0.5.3
+- `eslint-plugin-discordjs` 0.2.3-next.0 → 0.2.3
+
+## 3.0.3-next.0
+
+### 🩹 Patch
+
+- Bump the license copyright year to 2027. Also add creds to READMEs ([`4a1637a`](https://github.com/seedcord/seedcord/commit/4a1637a132fa7559cb0582437af284e60dfabf7b))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/eslint-plugin` 0.5.2 → 0.5.3-next.0
+- `eslint-plugin-discordjs` 0.2.2 → 0.2.3-next.0
+
+## 3.0.2
+
+### 🩹 Patch
+
+- `no-magic-numbers` no longer reports the numbers that dates and durations are made of, like `24 * 60 * 60 * 1000` for a day or `7` for a week. It now allows 7, 12, 24, 28, 30, 31, 52, 60, 365, and 366. ([#473](https://github.com/seedcord/seedcord/pull/473))
+- Fixed parsing errors and unresolved imports in a workspace with one root `eslint.config.ts` and a `tsconfig.json` in each package. Each file now uses its nearest `tsconfig.json`, where it always used the one in `tsconfigRootDir` before. ([`163fa91`](https://github.com/seedcord/seedcord/commit/163fa913b59aad815ff76470f175db89bb479de2))
+- Fixed `--fix` turning a static method call like `Logger.Error('x')` into `new Logger.Error('x')`. The config no longer turns on `unicorn/throw-new-error`, since `unicorn/new-for-builtins` already covers `Error()`. ([`ae491a2`](https://github.com/seedcord/seedcord/commit/ae491a2d09c56dda5f2e0bf07a6889d409dca598))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/eslint-plugin` 0.5.2-next.1 → 0.5.2
+- `eslint-plugin-discordjs` 0.2.2-next.0 → 0.2.2
+
 ## 3.0.1
 
 ### 🩹 Patch
@@ -14,7 +53,7 @@
 
 ## 3.0.0
 
-### 💥 Breaking
+### 💥 Major (breaking)
 
 - Requires Node 24.22.1+ on 24.x or Node 26.12.1+ for the October 2026 security fixes. ([`cc7930b`](https://github.com/seedcord/seedcord/commit/cc7930b810b17be66cff49c6cd793b199ef752a3))
 
@@ -102,7 +141,7 @@
 
 ## 2.0.0
 
-### 💥 Breaking
+### 💥 Major (breaking)
 
 - Prettier no longer runs as an ESLint rule. Run `prettier --check` beside `eslint`. ([#290](https://github.com/seedcord/seedcord/pull/290))
 - `registerImportPlugin` takes `'all' | 'fast' | 'off'` in place of a boolean. `'fast'` skips `no-cycle` and `no-deprecated`. `IMPORT_RULES` is no longer exported. ([#290](https://github.com/seedcord/seedcord/pull/290))

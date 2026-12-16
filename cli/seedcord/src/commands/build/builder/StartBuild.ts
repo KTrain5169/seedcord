@@ -1,14 +1,12 @@
-import { existsSync } from 'node:fs';
-
-import { SeedcordErrorCode } from '@seedcord/errors';
-import { SeedcordError } from '@seedcord/errors/internal';
 import { BotLayout } from '@seedcord/utils/internal';
+
+import { assertConfigFileExists } from '#core/config/assertConfigFileExists';
 
 import { ServerBuild } from './ServerBuild';
 import { serverCommands } from './serverCommands';
-import { runStartFile } from './serverEntry';
+import { awaitImports } from './serverEntry';
 
-import type { ResolvedSeedcordConfig, ResolvedServerTarget } from '#core/config/schema';
+import type { ResolvedServerTarget } from '#core/config/schema';
 import type { BundleStats } from './output';
 import type { NextCommand } from './TargetBuild';
 import type { SetNonNullable } from 'type-fest';
@@ -20,11 +18,9 @@ export function startsItself(target: ResolvedServerTarget): target is StartTarge
 }
 
 export class StartBuild extends ServerBuild<StartTarget> {
-    public static override check(config: ResolvedSeedcordConfig, target: StartTarget): void {
-        if (!existsSync(target.start)) {
-            throw new SeedcordError(SeedcordErrorCode.CliFileNotFound, [target.start, 'build.start']);
-        }
-        super.check(config, target);
+    public static override check(target: StartTarget): void {
+        assertConfigFileExists(target.start, 'build.start');
+        super.check(target);
     }
 
     public nextCommands(bundle: BundleStats): NextCommand[] {
@@ -32,6 +28,6 @@ export class StartBuild extends ServerBuild<StartTarget> {
     }
 
     public bundle(): Promise<BundleStats> {
-        return this.bundleJs(runStartFile(BotLayout.keyUnder(this.project.configDir, this.target.start)));
+        return this.bundleJs(awaitImports([BotLayout.keyUnder(this.project.configDir, this.target.start)]));
     }
 }

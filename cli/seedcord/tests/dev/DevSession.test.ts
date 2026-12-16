@@ -2,8 +2,10 @@ import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { StateFolder } from '@seedcord/cli-prompts';
 import { SeedcordErrorCode, isSeedcordError } from '@seedcord/errors';
 import { toPosixPath } from '@seedcord/utils/internal';
+import { ApplicationWebhookEventType } from 'discord-api-types/v10';
 import { assert, beforeEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 
 import { DevSession } from '#commands/dev/DevSession';
@@ -11,7 +13,6 @@ import { ServerDevRuntime } from '#commands/dev/runtime/ServerDevRuntime';
 import { ProjectFiles } from '#core/project/ProjectFiles';
 import { realPath } from '#core/project/realPath';
 import { DevLock } from '#core/state/DevLock';
-import { StateFolder } from '#core/state/StateFolder';
 import { bindEnv } from '#tests/bindEnv';
 import { APP_ID, FAKE_TOKEN } from '#tests/commands/build/smoke';
 import { linkPackages } from '#tests/edgeFolder';
@@ -24,15 +25,15 @@ import { devConfigFor } from './devConfigFor';
 import { fakeBot, fakeRuntime } from './fakes';
 
 import type { DevSessionDeps } from '#commands/dev/DevSession';
-import type { DevRuntime } from '#commands/dev/runtime/DevRuntime';
-import type { ResolvedSeedcordConfig } from '#core/config/schema';
+import type { DevRuntime, DevRuntimeConfig } from '#commands/dev/runtime/DevRuntime';
+import type { ResolvedSeedcordConfig, ResolvedServerTarget } from '#core/config/schema';
 
 function config(): ResolvedSeedcordConfig {
     const manifest = realPath(join(process.cwd(), 'package.json'));
     return resolvedConfigOf(process.cwd(), {
         root: realPath(process.cwd()),
         instance: manifest,
-        target: { kind: 'server', start: manifest, outDir: realPath(join(process.cwd(), 'dist')) }
+        target: { kind: 'server', start: manifest, outDir: realPath(join(process.cwd(), 'dist')), preload: [] }
     });
 }
 
@@ -45,15 +46,16 @@ const UNCHANGED = { outputPath: 'seedcord-gen.ts', changed: false };
 
 function sessionDeps(
     store = new DevStore(),
-    onServerPort: DevSessionDeps['onServerPort'] = () => undefined
+    onDiscordEndpoints: DevSessionDeps['onDiscordEndpoints'] = () => undefined
 ): DevSessionDeps {
     return {
         store,
-        onServerPort,
+        onDiscordEndpoints,
         codegen: { writeFrom: () => Promise.resolve(UNCHANGED) },
         codegenLogger: silentLogger,
-        state: new StateFolder(process.cwd(), silentLogger),
-        lock: new DevLock(locks.path, silentLogger)
+        state: StateFolder.inProject(process.cwd(), silentLogger),
+        lock: new DevLock(locks.path, silentLogger),
+        watchedSince: Date.now()
     };
 }
 
@@ -130,18 +132,25 @@ describe('DevSession', () => {
         expect(start).not.toHaveBeenCalled();
     });
 
-    it('hands the port the bot listens on to the store and to onServerPort with the bot it loaded', async () => {
+    it('passes the loaded bot to the tunnel with the endpoints it reports', async () => {
         const store = new DevStore();
         const bot = fakeBot();
-        const onServerPort = vi.fn();
+        const onDiscordEndpoints = vi.fn();
+        const endpoints = {
+            port: 4321,
+            interactions: false,
+            webhookTypes: [ApplicationWebhookEventType.ApplicationAuthorized]
+        };
         const session = new DevSession(
             ...withFiles(config()),
-            fakeRuntime({ default: bot }, { type: 'server-port', port: 4321 }),
-            sessionDeps(store, onServerPort)
+            fakeRuntime({ default: bot }, { type: 'discord-endpoints', endpoints }),
+            sessionDeps(store, onDiscordEndpoints)
         );
 
         const running = session.start();
-        await vi.waitFor(() => expect(onServerPort).toHaveBeenCalledExactlyOnceWith(4321, bot));
+        await vi.waitFor(() =>
+            expect(onDiscordEndpoints).toHaveBeenCalledExactlyOnceWith({ instance: bot, endpoints })
+        );
         expect(store.getState().port).toBe(4321);
 
         await session.stop();
@@ -278,7 +287,7 @@ describe('DevSession', () => {
 });
 
 describe('DevSession on a real runtime', () => {
-    async function project(entry: string): Promise<ResolvedSeedcordConfig> {
+    async function project(entry: string): Promise<DevRuntimeConfig<ResolvedServerTarget>> {
         const temp = await mkdtempDisposable(join(tmpdir(), 'dev-session-'));
         await linkPackages(temp.path, ['envapt']);
         onTestFinished(() => temp.remove());
@@ -289,8 +298,8 @@ describe('DevSession on a real runtime', () => {
     }
 
     it('ends quietly without loading the entry when it stops while the runtime starts', async () => {
-        const entry = 'Reflect.set(globalThis, "entryImported", true);\nexport default {};\n';
-        const session = new DevSession(...withFiles(await project(entry)), new ServerDevRuntime(), sessionDeps());
+        const config = await project('Reflect.set(globalThis, "entryImported", true);\nexport default {};\n');
+        const session = new DevSession(...withFiles(config), new ServerDevRuntime(config), sessionDeps());
         onTestFinished(() => {
             Reflect.deleteProperty(globalThis, 'entryImported');
         });
@@ -306,7 +315,8 @@ describe('DevSession on a real runtime', () => {
         // the entry marks that it started loading, then never finishes
         const entry =
             'Reflect.set(globalThis, "entryLoading", true);\nawait new Promise(() => {});\nexport default {};\n';
-        const session = new DevSession(...withFiles(await project(entry)), new ServerDevRuntime(), sessionDeps());
+        const config = await project(entry);
+        const session = new DevSession(...withFiles(config), new ServerDevRuntime(config), sessionDeps());
         onTestFinished(() => {
             Reflect.deleteProperty(globalThis, 'entryLoading');
         });
@@ -329,7 +339,7 @@ describe('DevSession with a broken entry', () => {
         await writeFile(join(temp.path, 'package.json'), JSON.stringify({ name: 'dev-fixture', type: 'module' }));
         await writeFile(entry, 'export const = ;\n');
         const brokenConfig = { ...devConfigFor(temp.path, 'index.ts'), typecheck: { enabled: false } } as const;
-        const session = new DevSession(...withFiles(brokenConfig), new ServerDevRuntime(), sessionDeps());
+        const session = new DevSession(...withFiles(brokenConfig), new ServerDevRuntime(brokenConfig), sessionDeps());
         onTestFinished(() => session.stop());
 
         const error: unknown = await session.start().catch((caught: unknown) => caught);

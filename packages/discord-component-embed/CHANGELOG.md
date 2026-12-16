@@ -1,5 +1,17 @@
 # discord-component-embed
 
+## 1.1.2
+
+### 🩹 Patch
+
+- Updated the license year to 2027 and added credits to the README. ([`4a1637a`](https://github.com/seedcord/seedcord/commit/4a1637a132fa7559cb0582437af284e60dfabf7b))
+
+## 1.1.1
+
+### 🩹 Patch
+
+- Reworded error messages, CLI output, and TSDoc in plainer English. ([#449](https://github.com/seedcord/seedcord/pull/449))
+
 ## 1.1.0
 
 ### 💥 Breaking

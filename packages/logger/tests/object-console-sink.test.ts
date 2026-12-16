@@ -28,10 +28,16 @@ describe('ObjectConsoleSink', () => {
         expect(cap.payload().message).toBe('user bob scored 42');
     });
 
+    it('keeps the fraction on %d and truncates on %i, like util.format', () => {
+        const cap = capture();
+        new ObjectConsoleSink().onLog(record({ message: '%d %i', args: [3.7, 3.7] }));
+        expect(cap.payload().message).toBe('3.7 3');
+    });
+
     it('interpolates %f, %o, and the no-arg %%', () => {
         const cap = capture();
         new ObjectConsoleSink().onLog(record({ message: 'ratio %f obj %o pct %%', args: [0.5, { a: 1 }] }));
-        expect(cap.payload().message).toBe('ratio 0.5 obj {"a":1} pct %');
+        expect(cap.payload().message).toBe('ratio 0.5 obj { a: 1 } pct %');
     });
 
     it('keeps an array, a Date, and a class instance in the args field', () => {
@@ -145,7 +151,7 @@ describe('ObjectConsoleSink', () => {
         expect((payload.error as Record<string, unknown>).message).toBe('boom');
     });
 
-    it('carries the base record fields', () => {
+    it('writes the base record fields', () => {
         const cap = capture('warn');
         new ObjectConsoleSink().onLog(record({ level: 'warn', message: 'hi', label: 'Bot', channel: 'events' }));
         expect(cap.payload()).toMatchObject({ level: 'warn', label: 'Bot', channel: 'events' });

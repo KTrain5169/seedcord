@@ -64,8 +64,8 @@ function combobox(): HTMLElement {
 describe('CommandPaletteDialog', () => {
     beforeEach(() => {
         searchHook.mockReturnValue({ results: RESULTS, status: 'success' });
-        window.HTMLElement.prototype.scrollIntoView = vi.fn();
-        window.HTMLElement.prototype.scrollTo = vi.fn();
+        globalThis.HTMLElement.prototype.scrollIntoView = vi.fn();
+        globalThis.HTMLElement.prototype.scrollTo = vi.fn();
     });
 
     afterEach(() => {
@@ -157,7 +157,7 @@ describe('CommandPaletteDialog', () => {
         expect(screen.queryByRole('listbox')).toBeNull();
     });
 
-    it('leaves out the pre-release toggle while no package has a pre-release', () => {
+    it('hides the pre-release toggle until a package has a pre-release', () => {
         renderDialog(makeController());
         expect(screen.queryByRole('switch', { name: 'Pre-release' })).toBeNull();
     });

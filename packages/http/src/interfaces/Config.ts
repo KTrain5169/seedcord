@@ -1,36 +1,50 @@
+import type { InteractionHandler } from '#handlers/interaction/InteractionHandler';
+import type { Repliables } from '#handlers/interactionTypes';
 import type { RESTOptions } from '@discordjs/rest';
-import type { BotConfig, Config, HealthCheckConfig } from '@seedcord/types';
+import type {
+    BotConfig,
+    Config,
+    EventsConfig,
+    InteractionsConfig,
+    ReplyResponse,
+    ServerConfig,
+    ServerHostConfig,
+    TypedConstructor
+} from '@seedcord/types';
 import type { Except } from 'type-fest';
+
+export type UnhandledHandler = TypedConstructor<typeof InteractionHandler<Repliables>>;
 
 // workerd throws when a timer starts at a worker's global scope
 export type EdgeSweeperKey = 'hashSweepInterval' | 'handlerSweepInterval';
 
 interface HttpBotConfig<Options> extends BotConfig {
+    interactions?: InteractionsConfig<UnhandledHandler>;
+
+    /**
+     * Sets which mentions ping when a reply, an error card, or a notice doesn't set `allowedMentions`. seedcord
+     * sends a reply's own `allowedMentions` in place of this one. Leave it out to get Discord's default,
+     * which pings users but not roles or `@everyone`.
+     */
+    allowedMentions?: ReplyResponse['allowedMentions'];
+
     /**
      * Passed to the `REST` client from `@discordjs/rest`.
      */
     restOptions?: Options;
+
+    /**
+     * The folder that seedcord loads your webhook event handlers from. Skip it
+     * if you don't have any.
+     */
+    events?: EventsConfig;
 }
 
 /**
  * Config for a long-running node server. Pass to `new Seedcord(config).start()`.
  */
-export interface HttpServerConfig extends Config {
+export interface HttpServerConfig extends ServerHostConfig {
     bot: HttpBotConfig<Partial<RESTOptions>>;
-
-    /**
-     * Port the interactions server uses. `false` turns off the built-in server. Mount
-     * `seedcord.fetch()` in your own server to answer requests.
-     *
-     * @defaultValue `3000`
-     */
-    port?: number | false;
-
-    /**
-     * The health path on the interactions server. It answers 503 until startup finishes, then 200.
-     * `false` turns it off, `true` or omit for `/health`, `{ path }` sets the path.
-     */
-    healthCheck?: boolean | Pick<HealthCheckConfig, 'path'>;
 }
 
 /**
@@ -38,7 +52,8 @@ export interface HttpServerConfig extends Config {
  */
 export interface HttpEdgeConfig extends Config {
     bot: HttpBotConfig<Partial<Except<RESTOptions, EdgeSweeperKey>>>;
-    port?: never;
+    /** A Worker only sets its `url` because Cloudflare runs the server. */
+    server?: Pick<ServerConfig, 'url'>;
     // an isolate does not run a coordinated shutdown
     lifecycle?: never;
 }

@@ -35,7 +35,7 @@ function click(element: HTMLElement): void {
 
 function pressEscape(): void {
     act(() => {
-        fireEvent.keyDown(window, { key: 'Escape' });
+        fireEvent.keyDown(globalThis.window, { key: 'Escape' });
     });
 }
 
@@ -95,7 +95,7 @@ describe('TocBar', () => {
         expect(trigger()).toHaveFocus();
     });
 
-    it('leaves focus alone when escape arrives from outside the bar', () => {
+    it("doesn't move focus when escape arrives from outside the bar", () => {
         renderBar();
         const outside = screen.getByRole('link', { name: 'elsewhere' });
 

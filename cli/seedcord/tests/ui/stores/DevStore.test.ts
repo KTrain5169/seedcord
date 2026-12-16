@@ -4,6 +4,10 @@ import { DevStore } from '#ui/stores/DevStore';
 
 import type { DevEvent } from '#commands/dev/runtime/events';
 
+function endpointsAt(port: number): DevEvent {
+    return { type: 'discord-endpoints', endpoints: { port, interactions: true, webhookTypes: [] } };
+}
+
 describe('DevStore', () => {
     it('starts in the initial state', () => {
         const state = new DevStore().getState();
@@ -11,7 +15,7 @@ describe('DevStore', () => {
             phase: 'starting',
             isBusy: true,
             error: null,
-            restartRequired: false,
+            changeNeeds: null,
             commandUpdatePrompt: null
         });
     });
@@ -68,7 +72,7 @@ describe('DevStore', () => {
         expect(store.getState()).toMatchObject({
             phase: 'starting',
             isBusy: true,
-            restartRequired: false,
+            changeNeeds: null,
             error: null,
             status: 'Restarting…'
         });
@@ -85,7 +89,7 @@ describe('DevStore', () => {
         expect(store.getState()).toMatchObject({
             phase: 'disconnected',
             isBusy: true,
-            restartRequired: false,
+            changeNeeds: null,
             error: null,
             status: 'Disconnecting…'
         });
@@ -103,11 +107,21 @@ describe('DevStore', () => {
         expect(onChange).toHaveBeenCalledTimes(1);
     });
 
-    it('apply reduces restart-required into restart state', () => {
+    it('sets changeNeeds to restart without changing the phase', () => {
         const store = new DevStore();
-        store.apply({ type: 'restart-required' });
+        store.setPhase('running');
+        store.apply({ type: 'change-needs', needs: 'restart' });
 
-        expect(store.getState()).toMatchObject({ phase: 'restart-required', restartRequired: true });
+        expect(store.getState()).toMatchObject({ phase: 'running', changeNeeds: 'restart' });
+    });
+
+    it('keeps a needed quit through a later restart event and a restart', () => {
+        const store = new DevStore();
+        store.apply({ type: 'change-needs', needs: 'quit' });
+        store.apply({ type: 'change-needs', needs: 'restart' });
+        store.beginRestart();
+
+        expect(store.getState().changeNeeds).toBe('quit');
     });
 
     it('apply reduces command-update-prompt into the prompt files', () => {
@@ -120,16 +134,16 @@ describe('DevStore', () => {
 
     it.each(['beginRestart', 'beginDisconnect'] as const)('%s clears the port of the run that ended', (method) => {
         const store = new DevStore();
-        store.apply({ type: 'server-port', port: 4321 });
+        store.apply(endpointsAt(4321));
 
         store[method]();
 
         expect(store.getState().port).toBeNull();
     });
 
-    it('apply reduces server-port into the bound port', () => {
+    it('takes the bound port from a discord-endpoints event', () => {
         const store = new DevStore();
-        store.apply({ type: 'server-port', port: 4000 });
+        store.apply(endpointsAt(4000));
 
         expect(store.getState().port).toBe(4000);
     });
@@ -162,7 +176,7 @@ describe('DevStore', () => {
 
         store.setPhase('running');
         vi.setSystemTime(2000);
-        store.apply({ type: 'restart-required' });
+        store.apply({ type: 'change-needs', needs: 'restart' });
         expect(store.getState().liveSinceMs).toBe(1000);
 
         store.beginRestart();

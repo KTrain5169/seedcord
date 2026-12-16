@@ -1,5 +1,7 @@
 import { createInterface } from 'node:readline';
 
+import { SeedcordErrorCode } from '@seedcord/errors';
+import { SeedcordError } from '@seedcord/errors/internal';
 import { debounce } from 'es-toolkit';
 
 import { cliLogger } from '#core/cliLogger';
@@ -14,6 +16,8 @@ type Command = (runner: DevRunner) => Promisable<void>;
 const logger = cliLogger('Dev');
 
 const COMMAND_SAVES_QUIET_MS = 2000;
+
+const RESTART_LINE = JSON.stringify({ do: 'restart' });
 
 const COMMANDS = new Map<unknown, Command>([
     ['restart', (runner) => runner.restart()],
@@ -39,20 +43,33 @@ export async function runPlain(store: DevStore, runner: DevRunner, input: Readab
     const refreshCommands = debounce(() => runner.refreshCommands(true), COMMAND_SAVES_QUIET_MS);
     let promptedFiles: string[] | null = null;
     let failure: Error | undefined;
+    let shownError: Error | null = null;
+    let started = false;
 
     const answer = (): void => {
-        const { phase, commandUpdatePrompt, error } = store.getState();
+        const { phase, changeNeeds, commandUpdatePrompt, error } = store.getState();
         if (commandUpdatePrompt !== promptedFiles) {
             promptedFiles = commandUpdatePrompt;
             if (promptedFiles) refreshCommands();
             else refreshCommands.cancel();
         }
-        if (phase === 'restart-required') {
+        if (phase === 'running') started = true;
+        if (changeNeeds === 'restart') {
             logger.info('Restarting to pick up the change');
             leaveToRun(runner.restart());
-        } else if (phase === 'error' && error !== null) {
-            failure ??= error;
+        } else if (changeNeeds === 'quit') {
+            // an agent can read the exit code and start dev again
+            failure ??= new SeedcordError(SeedcordErrorCode.CliDevQuitRequired);
             leaveToRun(runner.quit());
+        } else if (phase === 'error' && error !== null) {
+            // agents and CI read the exit code of a bot that failed startup
+            if (!started) {
+                failure ??= error;
+                leaveToRun(runner.quit());
+            } else if (error !== shownError) {
+                shownError = error;
+                logger.warn(`The bot failed to restart. Fix the error, then send ${RESTART_LINE}`, error);
+            }
         }
     };
 

@@ -65,7 +65,7 @@ describe('spawnSpec', () => {
 
     // cmd reads a bare ^ as its escape character
     it('quotes a version range for the windows shell', () => {
-        expect(spawnSpec('npm', ['i', 'vite@^8.3.4'], 'win32').command).toBe('npm i "vite@^8.3.4"');
+        expect(spawnSpec('npm', ['i', 'vite@^8.4.0'], 'win32').command).toBe('npm i "vite@^8.4.0"');
     });
 
     it.runIf(process.platform === 'win32')('gets a caret through cmd to the program', async () => {
@@ -91,7 +91,7 @@ async function warningOf(...statements: string[]): Promise<string | null> {
 }
 
 describe('execRunner', () => {
-    it('resolves with no warning when the command exits zero', async () => {
+    it('resolves without a warning when the command exits zero', async () => {
         await expect(execRunner(process.execPath, ['-e', ''], process.cwd())).resolves.toBeNull();
     });
 
@@ -106,7 +106,7 @@ describe('execRunner', () => {
         expect(warning).toContain('pnpm approve-builds');
     });
 
-    it('keeps the line that carries the cause, above the boilerplate npm ends on', async () => {
+    it('keeps the line that has the cause, above the boilerplate npm ends on', async () => {
         const captured = await capturedBy(
             noise('resolving', 40),
             `console.log('npm error code ECONNREFUSED');`,
@@ -160,11 +160,11 @@ describe('execRunner', () => {
         expect(await failureOf('')).toContain(process.execPath);
     });
 
-    it('reports the exit code when the command printed nothing', async () => {
+    it('reports the exit code for a command that printed zero lines', async () => {
         expect(await failureOf('')).toContain('exited with 1');
     });
 
-    it('leaves stack frames out of the failure', async () => {
+    it("doesn't include stack frames in the failure", async () => {
         const captured = await capturedBy(...STACK);
 
         expect(captured).toContain('could not load a command');

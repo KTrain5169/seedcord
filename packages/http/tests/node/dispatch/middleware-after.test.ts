@@ -9,7 +9,7 @@ import { InteractionMiddleware } from '#handlers/interaction/InteractionMiddlewa
 import { SlashHandler } from '#handlers/interaction/SlashHandler';
 import { dispatchInteraction } from '#src/dispatch/dispatchInteraction';
 import { testCore } from '#tests/helpers/core';
-import { nullPathConfig, VALID_TOKEN } from '#tests/helpers/fixtures';
+import { folderlessConfig, VALID_TOKEN } from '#tests/helpers/fixtures';
 import { resolvedSlash } from '#tests/helpers/interactions';
 
 import type { HandlerSlots, InteractionMiddlewareConstructor } from '#handlers/constructors';
@@ -63,14 +63,13 @@ async function dispatchThrough(
     ...ctors: InteractionMiddlewareConstructor[]
 ): Promise<void> {
     Envapter.useSource(new PortableSource({}));
-    const core = testCore(nullPathConfig, VALID_TOKEN);
+    const core = testCore(folderlessConfig, VALID_TOKEN);
 
-    const execute = await dispatchInteraction({
+    await dispatchInteraction({
         resolved: resolvedSlash('ok', ctor),
         core,
         middlewares: registry(...ctors)
     });
-    await execute?.();
 }
 
 beforeEach(() => {
@@ -95,7 +94,7 @@ describe('after() on the http interaction chain', () => {
         expect(results).toEqual([{ outcome: 'handled' }]);
     });
 
-    it('carries the thrown value when the handler throws', async () => {
+    it('passes the thrown value when the handler throws', async () => {
         const boom = new Error('handler exploded');
         class BoomHandler extends SlashHandler<never> {
             execute(): Promise<void> {

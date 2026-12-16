@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { SlashHandler } from '#handlers/interaction/SlashHandler';
 import { dispatchInteraction } from '#src/dispatch/dispatchInteraction';
 import { testCore } from '#tests/helpers/core';
-import { nullPathConfig, VALID_TOKEN } from '#tests/helpers/fixtures';
+import { folderlessConfig, VALID_TOKEN } from '#tests/helpers/fixtures';
 import { resolvedSlash } from '#tests/helpers/interactions';
 
 import { slashPayload } from './harness';
@@ -26,19 +26,18 @@ Reflect.defineMetadata(GatedMetadataKey, [Cooldown('10s')], Vote);
 
 function freshCore(): { core: Core; published: SubscriptionData<'interactionDispatched'>[] } {
     Envapter.useSource(new PortableSource({}));
-    const core = testCore(nullPathConfig, VALID_TOKEN);
+    const core = testCore(folderlessConfig, VALID_TOKEN);
     const published: SubscriptionData<'interactionDispatched'>[] = [];
     core.bus.on('interactionDispatched', (payload) => published.push(payload));
     return { core, published };
 }
 
 async function dispatchRoute(core: Core, route: string): Promise<void> {
-    const execute = await dispatchInteraction({
+    await dispatchInteraction({
         resolved: resolvedSlash(route, Vote, slashPayload('vote')),
         core,
         middlewares: new MiddlewareRegistry<InteractionMiddlewareConstructor>(interactionMiddleware)
     });
-    await execute?.();
 }
 
 describe('a gate keyed on the route the router matched', () => {

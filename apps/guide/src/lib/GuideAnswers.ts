@@ -1,34 +1,47 @@
 import { PRODUCTION_ORIGIN } from '@seedcord/brand';
-import { embedding, guideResult, loadOnce, parseQuestion, QUESTION_RULE, SectionIndex } from '@seedcord/docs-search';
+import {
+    embedding,
+    guideResult,
+    loadOnce,
+    parseQuestion,
+    QUESTION_RULE,
+    readJson,
+    SectionIndex
+} from '@seedcord/docs-search';
 import { GUIDE } from '@seedcord/ui/sites';
 
 import { ERROR_CODES } from '#lib/errorCodes';
+import { PAGE_SECTIONS } from '#lib/pageSections';
+import { SectionedHits } from '#lib/SectionedHits';
 
-import type { GuideAnswer, GuideService, Question } from '@seedcord/docs-search';
+import type { PageSections } from '#lib/pageSections';
+
+import type { GuideAnswer, GuideHit, GuideService, Question, SectionedHit } from '@seedcord/docs-search';
 import type { Assets } from '@seedcord/ui/fetchAsset';
 import type { ExtractStrict } from 'type-fest';
 
 export interface AnswerEnv {
     ASSETS: Assets;
-    AI: { run(model: typeof embedding.model, input: { text: string[] }): Promise<{ data: number[][] }> };
+    AI: { run(model: typeof embedding.model, input: ReturnType<typeof embedding.request>): Promise<unknown> };
 }
 
 type Ranked = { hits: ReturnType<SectionIndex['rank']> } | ExtractStrict<GuideAnswer, { retryAfterSeconds: number }>;
 
 const RESULTS = 8;
 const SECOND_MS = 1000;
-const DAY_MS = 86_400_000;
+const DAY_MS = 24 * 60 * 60 * SECOND_MS;
 
 // workers ai puts its error code first in the message. 4006 is the daily free allowance running out
-const isOutForTheDay = (error: unknown): boolean => error instanceof Error && error.message.startsWith('4006:');
+const isOutForTheDay = (error: unknown): boolean => Error.isError(error) && error.message.startsWith('4006:');
 
 // the free allowance resets at 00:00 UTC
 const secondsUntilReset = (now: number): number => Math.ceil((DAY_MS - (now % DAY_MS)) / SECOND_MS);
 
 // the assets binding reads only the path
-const indexFor = loadOnce((env: AnswerEnv) =>
-    SectionIndex.load((path) => env.ASSETS.fetch(new Request(new URL(GUIDE.path + path, PRODUCTION_ORIGIN))))
-);
+const fetchGuideAsset = (env: AnswerEnv, path: string): Promise<Response> =>
+    env.ASSETS.fetch(new Request(new URL(GUIDE.path + path, PRODUCTION_ORIGIN)));
+
+const indexFor = loadOnce((env: AnswerEnv) => SectionIndex.load((path) => fetchGuideAsset(env, path)));
 
 export class GuideAnswers implements GuideService {
     constructor(private readonly env: AnswerEnv) {}
@@ -39,16 +52,23 @@ export class GuideAnswers implements GuideService {
 
     async rank(asked: Question, index: SectionIndex): Promise<Ranked> {
         const { question } = ERROR_CODES.read(asked);
-        let data: number[][];
+        let result: unknown;
         try {
-            ({ data } = await this.env.AI.run(embedding.model, { text: [embedding.query(question)] }));
+            result = await this.env.AI.run(embedding.model, embedding.request([embedding.query(question)]));
         } catch (error) {
             if (!isOutForTheDay(error)) throw error;
             return { retryAfterSeconds: secondsUntilReset(Date.now()) };
         }
-        const [vector] = data;
-        if (!vector) throw new Error(`${embedding.model} didn't return an embedding.`);
+        // one query in, one vector out
+        const vector = embedding.vectors(result, 1).flat();
         return { hits: index.rank(vector, RESULTS) };
+    }
+
+    async withSections(hits: readonly GuideHit[]): Promise<SectionedHit[]> {
+        const sectioned = await SectionedHits.load(hits, (page) =>
+            readJson<PageSections>(PAGE_SECTIONS.exportPath(page), (path) => fetchGuideAsset(this.env, path))
+        );
+        return sectioned.answer();
     }
 
     // the calling worker limits its own users

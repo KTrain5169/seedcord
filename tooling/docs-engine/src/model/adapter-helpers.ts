@@ -38,11 +38,14 @@ import type {
 // the entity page lays out sections in this first-seen kind order
 export function synthGroups(children: DocNode[]): DocGroup[] {
     const byKind = Map.groupBy(children, (child) => child.kind);
-    return [...byKind.entries()].map(([kind, nodes]) => ({
-        title: frozenKindLabel(kind),
-        kind,
-        childKeys: nodes.map((node) => node.key)
-    }));
+    return byKind
+        .entries()
+        .map(([kind, nodes]) => ({
+            title: frozenKindLabel(kind),
+            kind,
+            childKeys: nodes.map((node) => node.key)
+        }))
+        .toArray();
 }
 
 // api extractor declares these on concrete item subtypes only. reading them off an ApiItem takes a
@@ -190,7 +193,7 @@ export function inheritedFromRef(item: ApiItem, owningContainer: ApiItem | undef
     return referenceFromCanonical(parent.canonicalReference, parent.displayName);
 }
 
-// own row first. api extractor leaves an `@internal` override out and reports the member as inherited.
+// own row first. api extractor doesn't list an `@internal` override and reports the member as inherited.
 export function sourcesIn(table: PackageSourceIndex, ownRow: string, baseRow: string | undefined): DocSource[] {
     const entries = table[ownRow] ?? (baseRow === undefined ? undefined : table[baseRow]);
     return (entries ?? []).map((entry) => ({

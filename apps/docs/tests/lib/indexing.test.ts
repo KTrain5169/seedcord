@@ -11,7 +11,7 @@ describe('latestEntitySegments', () => {
         return { tone, slug, rawSegments };
     }
 
-    it('keeps the directory a symbol still lives under', () => {
+    it('keeps the directory for a symbol whose kind is the same', () => {
         expect(latestEntitySegments(entities, parsed('class', 'logger', ['classes', 'logger']))).toEqual([
             'classes',
             'logger'
@@ -25,7 +25,7 @@ describe('latestEntitySegments', () => {
         ]);
     });
 
-    it('gives a directory to a path that carried none', () => {
+    it("gives a directory to a path that didn't have one", () => {
         expect(latestEntitySegments(entities, parsed(null, 'logger', ['logger']))).toEqual(['classes', 'logger']);
     });
 

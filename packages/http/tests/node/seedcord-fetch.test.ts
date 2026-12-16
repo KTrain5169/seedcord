@@ -3,6 +3,7 @@ import { setTimeout } from 'node:timers/promises';
 
 import { shutdownOf, StartupPhase } from '@seedcord/core/node/internal';
 import { SeedcordErrorCode } from '@seedcord/errors';
+import { HttpStatus } from '@seedcord/utils/internal/http';
 import { describe, expect, it } from 'vite-plus/test';
 
 import { Seedcord } from '#src/node/Seedcord';
@@ -53,13 +54,13 @@ describe('http Seedcord.fetch on node', () => {
         held.resolve(undefined);
 
         const [response] = await Promise.all([answering, starting]);
-        expect(response.status).toBe(200);
+        expect(response.status).toBe(HttpStatus.Ok);
         expect(order).toEqual(['released', 'answered']);
     });
 
-    it('leaves host.port undefined on port: false', async () => {
+    it("doesn't set host.port on server.port: false", async () => {
         await bindSignedEnv();
-        await using host = new Seedcord({ ...config(), port: false });
+        await using host = new Seedcord({ ...config(), server: { port: false } });
 
         await host.start();
 
@@ -69,7 +70,7 @@ describe('http Seedcord.fetch on node', () => {
     it('reads port when start() runs', async () => {
         await bindSignedEnv();
         await using host = new Seedcord(config());
-        host.config.port = false;
+        host.config.server = { port: false };
 
         await host.start();
 
@@ -78,23 +79,23 @@ describe('http Seedcord.fetch on node', () => {
 
     it('answers 503 after start() fails', async () => {
         const signer = await bindSignedEnv();
-        await using host = new Seedcord({ ...config(), port: false });
+        await using host = new Seedcord({ ...config(), server: { port: false } });
         host.startup.addTask(StartupPhase.Configuration, 'boom', () => Promise.reject(new Error('boot failed')));
         await expect(host.start()).rejects.toThrow();
 
         const response = await host.fetch(await signedRequest(signer, PING));
 
-        expect(response.status).toBe(503);
+        expect(response.status).toBe(HttpStatus.ServiceUnavailable);
     });
 
-    it('waits at shutdown for a handler a fetch request started on port: false', async () => {
+    it('waits at shutdown for a handler a fetch request started on server.port: false', async () => {
         const signer = await bindSignedEnv();
-        await using host = new Seedcord({ ...config(DRAIN_HANDLERS_DIR), port: false });
+        await using host = new Seedcord({ ...config(DRAIN_HANDLERS_DIR), server: { port: false } });
         await host.start();
         const drainSlow = nextDrainSlowRun();
 
         const response = await host.fetch(await signedRequest(signer, JSON.stringify(slashPayload('drainslow'))));
-        expect(response.status).toBe(202);
+        expect(response.status).toBe(HttpStatus.Accepted);
         expect(drainSlow.finished).toBe(false);
 
         await shutdownOf(host).run(0, false);
@@ -104,7 +105,7 @@ describe('http Seedcord.fetch on node', () => {
 
     it('finishes shutdown after a fetch request that was still before its 202', async () => {
         const signer = await bindSignedEnv();
-        await using host = new Seedcord({ ...config(), port: false });
+        await using host = new Seedcord({ ...config(), server: { port: false } });
         await host.start();
         const order: string[] = [];
 
@@ -124,12 +125,12 @@ describe('http Seedcord.fetch on node', () => {
 
     it('answers 503 once shutdown has run', async () => {
         const signer = await bindSignedEnv();
-        await using host = new Seedcord({ ...config(), port: false });
+        await using host = new Seedcord({ ...config(), server: { port: false } });
         await host.start();
 
         await shutdownOf(host).run(0, false);
         const response = await host.fetch(await signedRequest(signer, PING));
 
-        expect(response.status).toBe(503);
+        expect(response.status).toBe(HttpStatus.ServiceUnavailable);
     });
 });

@@ -50,7 +50,7 @@ class Slot {
     }
 
     public fieldShapes(): TemplateInputs {
-        return Object.fromEntries([...this.fields].map(([key, slot]) => [key, slot.shape()]));
+        return Object.fromEntries(this.fields.entries().map(([key, slot]) => [key, slot.shape()]));
     }
 
     private shape(): InputShape {
@@ -78,7 +78,7 @@ interface Scope {
     // block params from `as |item index|`
     readonly params: ReadonlyMap<string, Slot>;
     // a partial's hash values. handlebars sets them on the
-    // partial's context and leaves out the caller's block params
+    // partial's context, which doesn't include the caller's block params
     readonly fields?: ReadonlyMap<string, Slot>;
 }
 
@@ -87,14 +87,14 @@ const ast = Handlebars.AST.helpers as typeof Handlebars.AST.helpers & {
     scopedId: (path: hbs.AST.PathExpression) => boolean;
 };
 
-// the parser leaves blockParams undefined on a block without `as |x|`, whatever the types say
+// the parser doesn't set blockParams on a block without `as |x|`, whatever the types say
 type ParsedProgram = OverrideProperties<hbs.AST.Program, { readonly blockParams?: readonly string[] }>;
 
 function blockParamsOf(program: ParsedProgram): readonly string[] {
     return program.blockParams ?? [];
 }
 
-// the parser also leaves hash undefined on a call without key=value pairs
+// the parser also doesn't set hash on a call without key=value pairs
 function pairsOf(call: { readonly hash?: hbs.AST.Hash }): readonly hbs.AST.HashPair[] {
     return call.hash?.pairs ?? [];
 }

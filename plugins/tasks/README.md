@@ -27,7 +27,7 @@
 
 Install it when your bot needs recurring work or a job that runs later. It works with a gateway bot and with an http bot on your own server. On a Cloudflare Workers bot, attaching it is a compile error.
 
-seedcord is pre-1.0, so a minor version can break your bot. Each release's changelog says what changed and how to update.
+seedcord finally has a release candidate! The framework is very stable now, though you may need to change your bot if we find things that need small breaking fixes. The changelog will have everything you need to safely update your bot.
 
 ## Installation
 
@@ -49,10 +49,8 @@ export default new Seedcord({
     bot: {
         clientOptions: { intents: [GatewayIntentBits.Guilds] },
         interactions: { path: './handlers' },
-        commands: { path: './commands' },
-        events: { path: null }
-    },
-    subscribers: { path: null }
+        commands: { path: './commands' }
+    }
 }).attach('tasks', Tasks, { path: './tasks', timezone: 'UTC' });
 ```
 
@@ -71,3 +69,7 @@ export class Heartbeat extends Task {
 ```
 
 A typo in a literal pattern fails to compile. The [Tasks guide](https://seedcord.org/guide/plugins/tasks) teaches patterns and timezones. [Scheduling jobs](https://seedcord.org/guide/plugins/tasks-scheduling) shows how to run a task once later and keep the job through a restart. [Controlling tasks](https://seedcord.org/guide/plugins/tasks-control) shows how to pause, run, and report tasks from a handler.
+
+---
+
+<p align="center"><sub>Built by <a href="https://github.com/camdzic">@camdzic</a> and <a href="https://github.com/materwelonDhruv">@materwelonDhruv</a></sub></p>

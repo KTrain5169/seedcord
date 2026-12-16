@@ -22,7 +22,7 @@ let sink: FakeSink;
 beforeEach(() => {
     LoggerChannelRegistry.instance.reset();
     sink = new FakeSink();
-    LoggerChannelRegistry.instance.configure({ level: 'trace', sinks: [sink] });
+    LoggerChannelRegistry.instance.configure({ level: 'trace', console: sink });
 });
 
 class Notes extends Plugin {
@@ -31,10 +31,6 @@ class Notes extends Plugin {
     constructor(core: CoreBase) {
         super(core);
         this.logger.info('constructed');
-    }
-
-    public init(): Promise<void> {
-        return Promise.resolve();
     }
 
     public async save(id: string, text: string): Promise<void> {
@@ -66,13 +62,10 @@ describe('a plugin under its attach key', () => {
     it('throws when a plugin is built with new outside attach()', () => {
         class Outer extends Plugin {
             public readonly inner = new Notes(this.core);
-            public init(): Promise<void> {
-                return Promise.resolve();
-            }
         }
 
         expect(() => new TestPluginHost().attach('outer', Outer)).toThrow(
-            expect.objectContaining({ code: SeedcordErrorCode.CorePluginKvOutsideAttach })
+            expect.objectContaining({ code: SeedcordErrorCode.CorePluginOutsideAttach })
         );
     });
 });

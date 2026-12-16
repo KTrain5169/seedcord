@@ -2,7 +2,7 @@
     "name": "{{ name }}",
     "type": "module",
     "version": "0.0.0",
-    "description": "{{ description }}",
+    "description": {{{ json description }}},
     "keywords": [],
     "engines": {
         "node": "^24.22.1 || >=26.12.1",
@@ -44,7 +44,7 @@
         "coverage": "vp test run --coverage"
     },
     "peerDependencies": {
-        "typescript": "catalog:peer"
+        "typescript": "catalog:consumerTypes"
     },
     "devDependencies": {
         "@seedcord/eslint-config": "workspace:^",

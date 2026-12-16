@@ -1,6 +1,8 @@
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 
+import { WORKER_PROBE } from '@seedcord/core/internal';
+import { HttpStatus } from '@seedcord/utils/internal/http';
 import { describe, expect, it, vi } from 'vite-plus/test';
 
 import { probeWorker } from '#commands/build/builder/probeWorker';
@@ -25,14 +27,19 @@ async function serve(listener: RequestListener): Promise<AsyncDisposable & { url
 }
 
 describe('probeWorker', () => {
-    it('passes a worker that answers 405', async () => {
-        await using worker = await serve((_request, response) => response.writeHead(405).end());
+    it("passes a worker that answers seedcord's probe header", async () => {
+        await using worker = await serve((request, response) => {
+            const probed = request.headers[WORKER_PROBE.header] !== undefined;
+            response.writeHead(probed ? WORKER_PROBE.status : HttpStatus.NotFound).end();
+        });
 
         await expect(probeWorker(worker.url)).resolves.toBeUndefined();
     });
 
     it('gives the status and the body for any other answer', async () => {
-        await using worker = await serve((_request, response) => response.writeHead(500).end('bot.ts threw'));
+        await using worker = await serve((_request, response) =>
+            response.writeHead(HttpStatus.InternalServerError).end('bot.ts threw')
+        );
 
         const failure = await probeWorker(worker.url);
 
@@ -41,14 +48,26 @@ describe('probeWorker', () => {
     });
 
     it.each([
-        [200, true],
-        [500, false]
+        [HttpStatus.Ok, true],
+        [HttpStatus.InternalServerError, false]
     ])('points at the instance export only when the worker answers %i', async (status, hinted) => {
         await using worker = await serve((_request, response) => response.writeHead(status).end());
 
         const failure = await probeWorker(worker.url);
 
         expect(failure?.reason.includes('default-exports')).toBe(hinted);
+    });
+
+    it('sends the check to /__seedcord/start', async () => {
+        const paths: (string | undefined)[] = [];
+        await using worker = await serve((request, response) => {
+            paths.push(request.url);
+            response.writeHead(WORKER_PROBE.status).end();
+        });
+
+        await probeWorker(worker.url);
+
+        expect(paths).toEqual(['/__seedcord/start']);
     });
 
     it('reports the wait when the worker never answers', async () => {
@@ -70,7 +89,7 @@ describe('probeWorker', () => {
             using fetchSpy = vi
                 .spyOn(globalThis, 'fetch')
                 .mockRejectedValueOnce(connectTimedOut)
-                .mockResolvedValueOnce(new Response(null, { status: 405 }));
+                .mockResolvedValueOnce(new Response(null, { status: WORKER_PROBE.status }));
 
             await expect(probeWorker(PROBE_URL)).resolves.toBeUndefined();
             expect(fetchSpy).toHaveBeenCalledTimes(2);

@@ -27,7 +27,7 @@
 
 Install it when your bot stores data in MongoDB. It works with a gateway bot and with an http bot on your own server. On a Cloudflare Workers bot, attaching it is a compile error.
 
-seedcord is pre-1.0, so a minor version can break your bot. Each release's changelog says what changed and how to update.
+seedcord finally has a release candidate! The framework is very stable now, though you may need to change your bot if we find things that need small breaking fixes. The changelog will have everything you need to safely update your bot.
 
 ## Installation
 
@@ -50,12 +50,10 @@ export default new Seedcord({
     bot: {
         clientOptions: { intents: [GatewayIntentBits.Guilds] },
         interactions: { path: './handlers' },
-        commands: { path: './commands' },
-        events: { path: null }
-    },
-    subscribers: { path: null }
+        commands: { path: './commands' }
+    }
 }).attach('db', Mongoose, {
-    dir: './services',
+    path: './services',
     uri: Envapter.getRequired('MONGO_URI', Converters.String),
     name: 'my-bot'
 });
@@ -87,3 +85,7 @@ export class Users extends MongooseService<IUser> {
 ```
 
 Run `seedcord codegen` after you add or rename a service. It adds the service's key to `MongooseServices`, the type behind the decorator and `core.db.services`. Then call `await this.core.db.services.users.findByUserId(this.user.id)` from a handler. The [Mongoose guide](https://seedcord.org/guide/plugins/mongoose) covers the options, services, and errors.
+
+---
+
+<p align="center"><sub>Built by <a href="https://github.com/materwelonDhruv">@materwelonDhruv</a></sub></p>

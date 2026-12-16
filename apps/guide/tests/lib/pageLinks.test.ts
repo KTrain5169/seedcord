@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { compileGuideMdx } from '#tests/mdxPipeline';
 
 describe('a link to another guide page', () => {
-    it('gains the trailing slash the page lives at', async () => {
+    it('adds the trailing slash that the page url ends in', async () => {
         const code = await compileGuideMdx('Read [cooldowns](/checks/cooldown) first.');
 
         expect(code).toContain('href="/checks/cooldown/"');
@@ -35,7 +35,7 @@ describe('a link to another guide page', () => {
             '[docs](https://seedcord.org/docs/packages/core)',
             'href="https://seedcord.org/docs/packages/core"'
         ]
-    ])('leaves a link to %s alone', async (_what, source, href) => {
+    ])("doesn't change a link to %s", async (_what, source, href) => {
         expect(await compileGuideMdx(source)).toContain(href);
     });
 });

@@ -1,6 +1,6 @@
 {
     "name": "seedcord",
-    "version": "0.23.2",
+    "version": "1.0.0-rc.0",
     "description": "The seedcord CLI. Dev server, build, and codegen for a typed Discord bot.",
     "keywords": [
         "cli",
@@ -58,13 +58,12 @@
         "lint:fix": "eslint '**/*.{ts,tsx}' 'bin/**/*.mjs' --fix --max-warnings=0 --cache --no-error-on-unmatched-pattern",
         "tc": "tsgo --noEmit",
         "test": "vp test run",
+        "test:vite": "vp test related $(git grep -lE \"from 'vite['/]\" -- src) --run",
         "test:watch": "vp test dev",
         "coverage": "vp test run --coverage"
     },
     "dependencies": {
-        "@cloudflare/build-output-utils": "0.9.6",
-        "@cloudflare/config": "0.29.0",
-        "@commander-js/extra-typings": "^15.0.0",
+        "@commander-js/extra-typings": "^15.1.0",
         "@discordjs/rest": "catalog:deps",
         "@leeoniya/ufuzzy": "catalog:deps",
         "@seedcord/core": "workspace:^",
@@ -75,21 +74,28 @@
         "@seedcord/utils": "workspace:^",
         "chalk": "catalog:deps",
         "cli-spinners": "catalog:deps",
-        "commander": "^15.0.0",
+        "commander": "^15.1.0",
         "discord-api-types": "catalog:deps",
         "es-toolkit": "catalog:deps",
         "handlebars": "catalog:deps",
+        "import-meta-resolve": "^4.2.0",
         "ink": "catalog:deps",
-        "minimatch": "^10.2.6",
+        "minimatch": "^11.0.12",
+        "package-manager-detector": "catalog:deps",
         "react": "catalog:react",
         "reflect-metadata": "catalog:deps",
-        "rolldown": "~1.2.12",
-        "rolldown-plugin-dts": "0.28.8",
+        "rolldown": "~1.4.0",
+        "rolldown-plugin-dts": "0.30.5",
+        "std-env": "catalog:deps",
+        "type-fest": "catalog:deps",
         "verkit": "catalog:deps",
-        "wrap-ansi": "^10.0.0"
+        "wrap-ansi": "^10.0.2"
     },
     "devDependencies": {
+        "@cloudflare/build-output-utils": "^1.0.0",
+        "@cloudflare/config": "^1.0.0",
         "@cloudflare/vite-plugin": "catalog:peer",
+        "@discordjs/builders": "catalog:peer",
         "@eslint-react/eslint-plugin": "catalog:eslint",
         "@seedcord/brand": "workspace:^",
         "@seedcord/cli-prompts": "workspace:^",
@@ -109,12 +115,12 @@
         "envapt": "catalog:peer",
         "eslint-plugin-react-hooks": "catalog:eslint",
         "ink-testing-library": "^4.0.0",
-        "type-fest": "catalog:deps",
         "typescript": "catalog:peer",
         "vite": "catalog:deps"
     },
     "peerDependencies": {
         "@cloudflare/vite-plugin": "catalog:peer",
+        "@discordjs/builders": "catalog:peer",
         "envapt": "catalog:peer",
         "typescript": "catalog:consumerTypes",
         "vite": "catalog:peer"

@@ -1,23 +1,23 @@
 ---
 name: changeset-guidelines
-description: Use this when writing or reviewing a changeset in `.changeset/*.md`. Covers how behavior decides the release type, the opening word for a bug fix, and how much of a mechanism one sentence should carry, drawn from a real review where one changeset needed ten corrections before it shipped.
+description: Use this when writing or reviewing a changeset in `.changeset/*.md`. Covers how behavior sets the release type, the opening word for a bug fix, and how much of a mechanism one sentence should carry. It's drawn from a real review where one changeset needed ten corrections before it shipped.
 ---
 
 # Changesets
 
 A changeset becomes a changelog entry, which someone scans while deciding whether an upgrade breaks their bot. Get the release type right first, then say what changed once, in the reader's own case.
 
-This skill decides what a changeset says. `writing-voice` covers how any sentence in this repo sounds. `release-version` covers cutting the release itself.
+This skill covers what to put in a changeset. `writing-voice` covers how any sentence in this repo sounds. `release-version` covers cutting the release itself.
 
 The shape is fixed, and `vp run lint:changesets` rejects anything else:
 
 - One paragraph on one line. No second paragraph, list, heading, quote, or code block.
-- At most two sentences for a patch and three otherwise. One sentence is fine when it already carries the reader's own case. A second sentence carries that case when the first one cannot.
-- `**BREAKING:**` plus a space opens the summary when the change breaks. The changeset bumps no package as a patch, and a `major` bump is only for a package already past 1.0. A `0.x` package reaches `1.0.0` with a `major` bump whose summary says `1.0.0`.
+- At most two sentences for a patch and three otherwise. One sentence is fine when it already states the reader's own case. A second sentence states that case when the first one cannot.
+- `**BREAKING:**` plus a space opens the summary when the change breaks. The changeset never bumps a package as a patch, and a `major` bump is only for a package already past 1.0. A `0.x` package reaches `1.0.0` with a `major` bump whose summary mentions `1.0.0`.
 
 ---
 
-## 1. Behavior decides the release type
+## 1. The release type follows behavior
 
 Ask whether a running bot behaves differently after the upgrade. Never ask whether the types still compile. Pre-1.0 in this repo, a yes answer means a `minor` bump carrying the bold `**BREAKING:**` prefix.
 
@@ -44,7 +44,7 @@ Why: the reader matches the entry against their own code. "Several" makes them d
 
 ---
 
-## 4. Name the mechanism once
+## 4. Describe the mechanism once
 
 Never list the fields it touched.
 
@@ -90,7 +90,7 @@ BAD: "Each gets its own instead, `button:confirm`."
 GOOD: "Now it would just be `button:confirm`, for example."
 ```
 
-Why: an id hanging off a comma has nothing to attach to, so it reads as debris.
+Why: an id hanging off a comma doesn't attach to anything, so it reads as debris.
 
 ---
 
@@ -139,6 +139,27 @@ Why: a plain present-tense sentence reads like docs describing how things always
 
 ---
 
+## 12. List a package only where the sentence is true for it
+
+Every package in the frontmatter gets the whole summary in its changelog. Say a feature added a helper to `@seedcord/utils` and two error codes to `@seedcord/errors`. Each of those packages gets its own changeset saying what changed there, like "Added the error codes that `seedcord emojis` throws."
+
+Why: people and coding agents read one package's changelog before they bump it. The full `seedcord emojis` paragraph in the `@seedcord/utils` changelog reads as if utils uploads emojis.
+
+---
+
+## 13. Leave edge cases to the docs
+
+```txt
+BAD: "It wraps each call that `core.kv` and a plugin's `this.kv` make to the kv driver, except listing a collection."
+GOOD: "It wraps kv reads, writes, and deletes."
+```
+
+Write the claim so it's true for the common case, and stop. A case the reader rarely hits, an error wrapper, or an internal step belongs in the TSDoc, the guide, or the error message. When a reviewer says a sentence misses a case, narrow the claim until it's true. Adding the case as an exception is the wrong fix.
+
+Why: the reader is deciding whether to upgrade. Each exception adds a sentence they have to check against their bot, and the docs already cover it where they'll hit it.
+
+---
+
 ## The worked example
 
 One real change, a `Cooldown` keyed a route id that a two-button handler shared. First draft through final.
@@ -179,4 +200,4 @@ The changelog credits each changeset to the PR whose commit added its file. `@ch
 - `writing-voice` for word choice and punctuation across every sentence in this repo.
 - `release-version` for cutting the release and the pre-mode flows.
 
-This skill decides what a changeset says. Those two decide how the words sound and how the release runs.
+This skill covers what to put in a changeset. Those two cover how the words sound and how the release runs.

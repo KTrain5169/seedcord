@@ -5,11 +5,13 @@ import { basename, join } from 'node:path';
 
 import { cloudflare } from '@cloudflare/vite-plugin';
 import { SeedcordErrorCode } from '@seedcord/errors';
+import { HttpStatus } from '@seedcord/utils/internal/http';
 import { bindings, exports } from 'cf/config';
 import { preview } from 'vite';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 
 import { BOT_ENVIRONMENT } from '#core/modules/botEnvironment';
+import { writeFiles } from '#tests/tempProject';
 
 import {
     copyEdgeBot,
@@ -68,6 +70,11 @@ describe('seedcord build on an edge bot', () => {
         });
         await writeFile(join(projectDir, '.env'), 'VITE_GREETING=built\nAPP_GREETING=built-app\n');
         await appendFile(join(projectDir, '.dev.vars'), 'RUNTIME_GREETING=before\n');
+        await writeFiles(projectDir, {
+            'client/page/index.html':
+                '<html><head></head><body><script type="module" src="./main.ts"></script></body></html>',
+            'client/page/main.ts': "document.body.append('ticking');\n"
+        });
         const bot = join(projectDir, 'src/bot.ts');
         await writeFile(
             bot,
@@ -93,7 +100,7 @@ if (navigator.userAgent === 'Cloudflare-Workers' && !pinned) throw new Error('im
             'VITE_GREETING=changed-after-build\nAPP_GREETING=changed-after-build\n'
         );
         await appendFile(join(projectDir, '.dev.vars'), 'RUNTIME_GREETING=after\n');
-    }, 120_000);
+    });
 
     afterAll(() => remove());
 
@@ -116,7 +123,7 @@ if (navigator.userAgent === 'Cloudflare-Workers' && !pinned) throw new Error('im
         expect(status, stderr).toBe(0);
     }, 60_000);
 
-    it('answers a PING signed with the key discord returned at build time', async () => {
+    it('answers a PING signed with the key discord returned at build time, and serves a page with its script cached for good', async () => {
         const server = await preview({
             root: projectDir,
             configFile: false,
@@ -125,14 +132,19 @@ if (navigator.userAgent === 'Cloudflare-Workers' && !pinned) throw new Error('im
             preview: { port: 0 }
         });
         try {
-            const response = await fetch(server.resolvedUrls?.local[0] ?? '', {
-                method: 'POST',
-                headers: await sign(PING),
-                body: PING
-            });
+            const url = server.resolvedUrls?.local[0] ?? '';
+            const headers = await sign(PING);
+            const [response, page] = await Promise.all([
+                fetch(url, { method: 'POST', headers, body: PING }),
+                fetch(new URL('page/', url)).then((answer) => answer.text())
+            ]);
+            const scriptPath = /src="(\/assets\/[^"]+\.js)"/.exec(page)?.[1] ?? '';
+            const script = await fetch(new URL(scriptPath, url));
 
-            expect(response.status).toBe(200);
+            expect(response.status).toBe(HttpStatus.Ok);
             await expect(response.json()).resolves.toEqual({ type: 1 });
+            await expect(script.text()).resolves.toContain('ticking');
+            expect(script.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
         } finally {
             await server.close();
         }
@@ -176,7 +188,7 @@ describe('a built edge worker', () => {
         const signing = await writeSigningEnv(projectDir);
 
         await expect(edgeBuildRunner(fakeDiscord(signing.publicKey)).run(projectDir)).resolves.toBeDefined();
-    }, 120_000);
+    });
 
     it('reports a handler it fails to load by its path under the bot root', async () => {
         const projectDir = await copyEdgeBotForTest();
@@ -190,7 +202,7 @@ describe('a built edge worker', () => {
 
         expect(body).toContain('Could not import handlers/Broken.js');
         expect(body).not.toContain('../');
-    }, 120_000);
+    });
 
     it('reads text and binary files from a listed folder byte for byte', async () => {
         const projectDir = await copyEdgeBotForTest();
@@ -206,7 +218,7 @@ describe('a built edge worker', () => {
         expect(body).toContain(`dot.png=${binary.toString('hex')}`);
         expect(body).toContain(`greeting.txt=${greeting.toString('hex')}`);
         expect(body).toContain(`theme.css=${Buffer.from('body { color: red; }\n').toString('hex')}`);
-    }, 120_000);
+    });
 
     it('reads a listed folder beside root', async () => {
         const projectDir = await copyEdgeBotForTest();
@@ -222,7 +234,7 @@ describe('a built edge worker', () => {
         const body = await postToPreview(projectDir, signing.sign);
 
         expect(body).toContain(`read hello.txt=${Buffer.from('hello\n').toString('hex')}.`);
-    }, 120_000);
+    });
 });
 
 describe('seedcord build on an edge bot with files it never loads', () => {
@@ -242,7 +254,7 @@ describe('seedcord build on an edge bot with files it never loads', () => {
         });
 
         await expect(edgeBuildRunner().run(projectDir)).resolves.toBeDefined();
-    }, 120_000);
+    });
 
     it('throws CliEdgeCommandsNotDeployed with the file of a command without a discord id', async () => {
         const projectDir = await copyEdgeBotForTest();
@@ -251,14 +263,14 @@ describe('seedcord build on an edge bot with files it never loads', () => {
         const bot = await readFile(join(projectDir, 'src/bot.ts'), 'utf8');
         await writeFile(
             join(projectDir, 'src/bot.ts'),
-            bot.replace('commands: { path: null }', "commands: { path: './commands' }")
+            bot.replace('bot: { interactions:', "bot: { commands: { path: './commands' }, interactions:")
         );
 
         await expect(edgeBuildRunner().run(projectDir)).rejects.toMatchObject({
             code: SeedcordErrorCode.CliEdgeCommandsNotDeployed,
             message: expect.stringContaining('Hello.ts') as string
         });
-    }, 120_000);
+    });
 
     it('throws CliEdgeOnBun on bun before it reads anything from discord', async () => {
         const projectDir = await copyEdgeBotForTest();
@@ -279,7 +291,7 @@ describe('seedcord build on an edge bot with files it never loads', () => {
             code: SeedcordErrorCode.CliEdgeOnBun
         });
         expect(reads).toEqual([]);
-    }, 120_000);
+    });
 
     it('throws CliConfigFieldUnused for a cloudflare.config.ts that sets entrypoint', async () => {
         const projectDir = await copyEdgeBotForTest();
@@ -289,7 +301,7 @@ describe('seedcord build on an edge bot with files it never loads', () => {
             code: SeedcordErrorCode.CliConfigFieldUnused,
             message: expect.stringContaining('cloudflare.config.ts') as string
         });
-    }, 120_000);
+    });
 
     it('throws CliEdgeRootHoldsConfig for a root that holds the seedcord config', async () => {
         const projectDir = await copyEdgeBotForTest();
@@ -298,7 +310,7 @@ describe('seedcord build on an edge bot with files it never loads', () => {
         await expect(edgeBuildRunner().run(projectDir)).rejects.toMatchObject({
             code: SeedcordErrorCode.CliEdgeRootHoldsConfig
         });
-    }, 120_000);
+    });
 
     it('throws CliEdgeRootHoldsConfig for a root above the seedcord config', async () => {
         const projectDir = await copyEdgeBotForTest();
@@ -310,5 +322,5 @@ describe('seedcord build on an edge bot with files it never loads', () => {
         await expect(edgeBuildRunner().run(projectDir)).rejects.toMatchObject({
             code: SeedcordErrorCode.CliEdgeRootHoldsConfig
         });
-    }, 120_000);
+    });
 });

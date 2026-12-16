@@ -1,6 +1,6 @@
 {
     "name": "@seedcord/docs-engine",
-    "version": "0.3.2",
+    "version": "0.3.3-rc.0",
     "private": true,
     "description": "Documentation parser, renderer, and explorer for Seedcord",
     "repository": {
@@ -12,8 +12,7 @@
         "dist",
         "src",
         "package.json",
-        "README.md",
-        "LICENSE"
+        "README.md"
     ],
     "type": "module",
     "types": "./dist/index.d.mts",
@@ -48,10 +47,11 @@
         "coverage": "vp test run --coverage"
     },
     "dependencies": {
-        "@microsoft/api-extractor-model": "7.33.14",
+        "@microsoft/api-extractor-model": "7.33.18",
         "@microsoft/tsdoc": "^0.17.1",
         "@seedcord/docs-generator": "workspace:^",
         "@seedcord/docs-search": "workspace:^",
+        "@seedcord/utils": "workspace:^",
         "prettier": "catalog:deps",
         "verkit": "catalog:deps"
     },

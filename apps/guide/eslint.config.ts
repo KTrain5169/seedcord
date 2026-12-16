@@ -9,8 +9,6 @@ export default createConfig({
     relativeImports: 'parent',
     registerImportPlugin: 'off',
     registerTypescriptConfigs: 'rules-only',
-    // unicorn needs eslint 10.4 or newer. this app runs eslint 9.
-    registerUnicornPlugin: false,
     tailwindEntryPoint: path.resolve(import.meta.dirname, 'src/app/globals.css'),
     userConfigs: [
         ...proseConfig,
@@ -46,9 +44,6 @@ export default createConfig({
             ],
             rules: { 'import/no-default-export': 'off' }
         },
-
-        // workerd/tsconfig.json leaves out the DOM lib, which clashes with cloudflare's types
-        { files: ['workerd/**/*.ts'], languageOptions: { parserOptions: { project: ['./workerd/tsconfig.json'] } } },
 
         {
             ignores: [

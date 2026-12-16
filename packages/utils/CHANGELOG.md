@@ -1,5 +1,54 @@
 # @seedcord/utils
 
+## 1.0.0-rc.0
+
+### 🩹 Patch
+
+- Fixed the return type of `keepDefined()`, which still allowed `null` and `undefined` in each value it returns. ([`6e8d144`](https://github.com/seedcord/seedcord/commit/6e8d14470743632b7924ca295f4d20812920d0fd))
+- `@seedcord/core`, `@seedcord/http`, `seedcord`, and the OAuth and Linked Roles plugins import more internals from here. ([`60cc94f`](https://github.com/seedcord/seedcord/commit/60cc94f80437b47c19c4f9ecb58d4b50d4e5c195))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/errors` 0.25.1 → 1.0.0-rc.0
+- `@seedcord/types` 0.25.1 → 1.0.0-rc.0
+
+## 0.10.1
+
+### 🩹 Patch
+
+- Updated the license year to 2027 and added credits to the README. ([`4a1637a`](https://github.com/seedcord/seedcord/commit/4a1637a132fa7559cb0582437af284e60dfabf7b))
+- Fixed a crash in seedcord's error reporting when your code throws a value without `toString`, like `Object.create(null)`. ([#491](https://github.com/seedcord/seedcord/pull/491))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/types` 0.17.0 → 0.18.0
+- `@seedcord/errors` 0.16.1 → 0.17.0
+
+## 0.10.0
+
+### 💥 Breaking
+
+- Removed `fyShuffle` and `capitalize` because `es-toolkit` already ships both. Use its `shuffle` and `capitalize`, which behave the same. ([`59dd26a`](https://github.com/seedcord/seedcord/commit/59dd26aa7f9d11a59140715d3377a07f12ae1a5f))
+
+### ✨ Minor
+
+- `ValidDuration` now takes the literal as a type argument, like `ValidDuration<TText>`, and rejects a literal that `parseDuration` would return `null` for, like `'0s'` or `'1.5h'`. ([#434](https://github.com/seedcord/seedcord/pull/434), thanks [@camdzic](https://github.com/camdzic))
+- `importFiles` and `readFiles` now take a `filter` option. If `filter` returns `false` for a file, that file is never imported or read. ([#464](https://github.com/seedcord/seedcord/pull/464))
+- `readFiles` and `importFiles` now give each file a `pathInDir`, its path inside the folder you passed, like `nested/faq.md`. ([#464](https://github.com/seedcord/seedcord/pull/464))
+
+### 🩹 Patch
+
+- Added `readEmojiFolder` and its helpers. `seedcord emojis` reads your emojis folder with them. ([#474](https://github.com/seedcord/seedcord/pull/474))
+- `@seedcord/core` and `@seedcord/plugin-oauth` now read `discordErrorOf` from here. ([`9c7fb58`](https://github.com/seedcord/seedcord/commit/9c7fb583b077c0e7bddaabd07969597b250b3517))
+- Reworded error messages, CLI output, and TSDoc in plainer English. ([#449](https://github.com/seedcord/seedcord/pull/449))
+- Replaced hand-written types and helpers with the ones from `type-fest` and `es-toolkit`. ([#453](https://github.com/seedcord/seedcord/pull/453))
+- Fixed `seedcord dev` on Windows not restarting when you save `package.json`, a lockfile, or a `tsconfig` file. ([#469](https://github.com/seedcord/seedcord/pull/469))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/errors` 0.16.0-next.1 → 0.16.0
+- `@seedcord/types` 0.17.0-next.1 → 0.17.0
+
 ## 0.9.2
 
 ### 🩹 Patch

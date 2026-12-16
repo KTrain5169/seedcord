@@ -1,20 +1,21 @@
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { StateFolder } from '@seedcord/cli-prompts';
 import { readBotToken } from '@seedcord/core/internal';
 import { isSeedcordError, SeedcordErrorCode } from '@seedcord/errors';
 import { posixRelative } from '@seedcord/utils/internal';
+import { HttpStatus } from '@seedcord/utils/internal/http';
 import { bindings, exports } from 'cf/config';
 import { Envapter } from 'envapt';
 import { assert, beforeAll, describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 
 import { CodegenRunner } from '#commands/codegen/CodegenRunner';
 import { DevRunner } from '#commands/dev/DevRunner';
-import { EdgeDevRuntime } from '#commands/dev/runtime/EdgeDevRuntime';
+import { devRuntimeFor } from '#commands/dev/runtime/devRuntimeFor';
 import { quietSteps } from '#core/output/quietSteps';
 import { deployedCommandsFile } from '#core/state/deployedCommands';
 import { DevLock } from '#core/state/DevLock';
-import { StateFolder } from '#core/state/StateFolder';
 import { ShellMode } from '#src/core/ShellMode';
 import { READ_IN_WORKERD, writeCloudflareConfig } from '#tests/commands/build/edgeBot';
 import { ED25519_KEY_BYTES, FAKE_TOKEN } from '#tests/commands/build/smoke';
@@ -37,9 +38,10 @@ import {
     WAVE_COMMAND
 } from './edgeDevRuntime';
 
+import type { EdgeDevRuntime } from '#commands/dev/runtime/EdgeDevRuntime';
 import type { DevEvent } from '#commands/dev/runtime/events';
 import type { TunnelRouter } from '#commands/dev/tunnel/TunnelRouter';
-import type { ResolvedEdgeTarget, ResolvedSeedcordConfig } from '#core/config/schema';
+import type { ResolvedSeedcordConfig } from '#core/config/schema';
 
 // node lists a ProcessWrap for each child process until it closes
 function runningChildren(): number {
@@ -68,7 +70,7 @@ describe('EdgeDevRuntime lifecycle', () => {
         await writeFile(join(project.projectDir, '.env'), 'API_TOKEN=from-dot-env\n');
 
         await expect(nodeCopyApiToken(project.projectDir)).resolves.toBe('from-dev-vars');
-    }, 120_000);
+    });
 
     it('reads the .dev.vars file for the vite mode', async () => {
         await using project = await edgeProject();
@@ -78,7 +80,7 @@ describe('EdgeDevRuntime lifecycle', () => {
         await writeFile(join(project.projectDir, '.dev.vars.staging'), `${staging.join('\n')}\n`);
 
         await expect(nodeCopyApiToken(project.projectDir, 'staging')).resolves.toBe('from-staging');
-    }, 120_000);
+    });
 
     it('binds a custom Vite prefix and the selected mode in both bot copies', async () => {
         await using project = await edgeProject();
@@ -96,7 +98,7 @@ ${text}`
             viteMode: 'staging',
             vitePlugins: vitePluginsOf(() => [{ name: 'env-prefix', config: () => ({ envPrefix: 'APP_' }) }])
         });
-    }, 120_000);
+    });
 
     it("reads the bot's token from .dev.vars in the CLI until the runtime stops", async () => {
         const before = Envapter.get('DISCORD_BOT_TOKEN');
@@ -108,7 +110,7 @@ ${text}`
         }
 
         expect(Envapter.get('DISCORD_BOT_TOKEN')).toBe(before);
-    }, 120_000);
+    });
 
     describe('on one started bot', () => {
         const events: DevEvent[] = [];
@@ -143,13 +145,13 @@ ${text}`
             port = started.port();
             const owned = cleanup.move();
             return () => owned.disposeAsync();
-        }, 120_000);
+        });
 
         it('reports each slow startup step before the endpoint listens', () => {
             const types = events.map((event) => event.type);
             const steps = events.flatMap((event) => (event.type === 'progress' ? [event.status] : []));
 
-            expect(types.lastIndexOf('progress')).toBeLessThan(types.indexOf('server-port'));
+            expect(types.lastIndexOf('progress')).toBeLessThan(types.indexOf('discord-endpoints'));
             expect(steps).toContainEqual(
                 expect.stringContaining(posixRelative(process.cwd(), join(projectDir, 'src/bot.ts')))
             );
@@ -158,7 +160,7 @@ ${text}`
         it('starts a bot.ts that exports a function and a durable object class', async () => {
             const unsigned = await fetch(`http://localhost:${port}/`, { method: 'POST', body: '{}' });
 
-            expect(unsigned.status).toBe(401);
+            expect(unsigned.status).toBe(HttpStatus.Unauthorized);
         });
 
         it("runs vitePlugins on the worker's code and on codegen's node copy", async () => {
@@ -180,12 +182,10 @@ ${text}`
         const { projectDir } = project;
         const discord = await fakeDiscordApi();
         await editFile(join(projectDir, 'src/bot.ts'), (text) =>
-            text
-                .replace(
-                    'bot: { interactions:',
-                    `bot: { restOptions: { api: '${discord.api}' }, commands: { path: './commands' }, interactions:`
-                )
-                .replace(', commands: { path: null }', '')
+            text.replace(
+                'bot: { interactions:',
+                `bot: { restOptions: { api: '${discord.api}' }, commands: { path: './commands' }, interactions:`
+            )
         );
         await mkdir(join(projectDir, 'src/commands'));
         await writeFile(join(projectDir, 'src/commands/Wave.ts'), WAVE_COMMAND);
@@ -196,7 +196,7 @@ ${text}`
             idleAnimation: false
         };
         const store = new DevStore();
-        const state = new StateFolder(projectDir, silentLogger);
+        const state = StateFolder.inProject(projectDir, silentLogger);
         using locks = lockDir();
         const runner = new DevRunner({
             projectLoader: { readConfig: () => Promise.resolve(loadedConfig(config)) },
@@ -205,10 +205,9 @@ ${text}`
             lock: new DevLock(locks.path, silentLogger),
             codegen: CodegenRunner.create(quietSteps, silentLogger, new ShellMode()),
             codegenLogger: silentLogger,
-            // justified: tunnel mode off routes nothing
+            // justified: tunnel mode off never routes
             tunnel: { route: () => undefined, stop: () => Promise.resolve() } as unknown as TunnelRouter,
-            // justified: edgeConfig sets an edge target
-            runtime: (target) => new EdgeDevRuntime(target as ResolvedEdgeTarget)
+            runtime: devRuntimeFor
         });
         const running = runner.run();
         await using _quit = {
@@ -224,7 +223,7 @@ ${text}`
             1
         );
         await vi.waitFor(() => expect(state.read(deployedCommandsFile)?.scopes).toBeDefined());
-    }, 120_000);
+    });
 
     it('rejects with the error the worker failed to start with', async () => {
         await using project = await edgeProject({ DISCORD_PUBLIC_KEY: 'ab'.repeat(ED25519_KEY_BYTES) });
@@ -233,7 +232,7 @@ ${text}`
         const { runtime, instance } = started;
 
         await expect(runtime.startBot(instance)).rejects.toHaveProperty('code', SeedcordErrorCode.ConfigMissingEnv);
-    }, 120_000);
+    });
 
     it('rejects start when the bot throws while workerd loads it', async () => {
         await using project = await edgeProject();
@@ -303,7 +302,7 @@ ${text}`
         await runtime.stop();
 
         await expect(starting).resolves.toBeUndefined();
-    }, 120_000);
+    });
 
     it('starts a fresh worker for the next session after a stop', async () => {
         await using project = await edgeProject();
@@ -316,8 +315,8 @@ ${text}`
         await second.runtime.startBot(second.instance);
 
         const unsigned = await fetch(`http://localhost:${second.port()}/`, { method: 'POST', body: '{}' });
-        expect(unsigned.status).toBe(401);
-    }, 120_000);
+        expect(unsigned.status).toBe(HttpStatus.Unauthorized);
+    });
 
     it('throws CoreVitePluginThrew for a plugin that throws while edge dev starts', async () => {
         await using project = await edgeProject();
@@ -367,7 +366,7 @@ ${text}`
         });
     }, 60_000);
 
-    it('throws CliStartFailed when the worker answers a GET with something other than 405', async () => {
+    it("throws CliStartFailed when the worker doesn't answer seedcord's probe", async () => {
         await using project = await edgeProject();
         await writeFile(
             join(project.projectDir, 'src/bot.ts'),
@@ -376,7 +375,7 @@ ${text}`
 
         await expect(startedRuntime(project.projectDir)).rejects.toMatchObject({
             code: SeedcordErrorCode.CliStartFailed,
-            message: expect.stringContaining('answered a GET with 200') as string
+            message: expect.stringContaining("answered seedcord's probe with 200") as string
         });
     }, 60_000);
 
@@ -403,6 +402,6 @@ ${text}`
         await second.runtime.startBot(second.instance);
 
         const unsigned = await fetch(`http://localhost:${second.port()}/`, { method: 'POST', body: '{}' });
-        expect(unsigned.status).toBe(401);
-    }, 120_000);
+        expect(unsigned.status).toBe(HttpStatus.Unauthorized);
+    });
 });

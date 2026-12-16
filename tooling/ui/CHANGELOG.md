@@ -1,5 +1,29 @@
 # @seedcord/ui
 
+## 0.2.5-rc.0
+
+### 🩹 Patch
+
+#### 📦 Seedcord packages
+
+- `@seedcord/utils` 0.25.1 → 1.0.0-rc.0
+
+## 0.2.4
+
+### 🩹 Patch
+
+#### 📦 Seedcord packages
+
+- `discord-component-embed` 1.1.1 → 1.1.2
+
+## 0.2.3
+
+### 🩹 Patch
+
+#### 📦 Seedcord packages
+
+- `discord-component-embed` 1.1.1-next.0 → 1.1.1
+
 ## 0.2.2
 
 ### 🩹 Patch

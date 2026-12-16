@@ -3,9 +3,9 @@ title: Writing a plugin
 description: Add your own functionality to seedcord with a plugin, a class that starts and stops with your bot and that every handler reads from this.core.
 ---
 
-Say your bot talks to an outside service, like a metrics API or a cache, and exports its client from `bot.ts`. Without a plugin, nothing closes that client when the bot shuts down, and a handler can import it before it has connected. As a plugin, the client starts and stops with your bot, and handlers read it from [`this.core`](ref:core/CoreBase) under the key you attach it with. A plugin can also give every handler a value built from the interaction, and keep records across restarts. If nothing needs to start or stop with the bot, a plain module works too. [Using a plugin](/plugins) covers attaching one to a bot.
+Say your bot talks to an outside service, like a metrics API or a cache, and exports its client from `bot.ts`. Without a plugin, nothing closes that client when the bot shuts down, and a handler can import it before it has connected. As a plugin, the client starts and stops with your bot, and handlers read it from [`this.core`](ref:core/CoreBase) under the key you attach it with. If nothing needs to start or stop with the bot, a plain module works just as well.
 
-To write a plugin, extend [`Plugin`](ref:core/Plugin) and write [`init()`](ref:core/Plugin.init). Everything else on `Plugin` is optional. The samples on this page import from `@seedcord/gateway`, and an http bot imports the same names from `@seedcord/http`.
+To write a plugin, extend [`Plugin`](ref:core/Plugin). Every method on it is optional, and [`init()`](ref:core/Plugin.init) is the one most plugins write.
 
 ```ts twoslash title="src/plugins/Uptime.ts"
 import { Plugin } from '@seedcord/gateway';
@@ -13,7 +13,7 @@ import { Plugin } from '@seedcord/gateway';
 export class Uptime extends Plugin {
     private startedAt = 0;
 
-    public async init(): Promise<void> {
+    public override async init(): Promise<void> {
         this.startedAt = Date.now();
     }
 
@@ -23,16 +23,14 @@ export class Uptime extends Plugin {
 }
 ```
 
-A new project has a plugin like this in `src/plugins/Uptime.ts`. `Uptime` doesn't declare a constructor, so you [`attach`](ref:gateway/Seedcord.attach) it with a key and the class.
+A new project has a plugin like this in `src/plugins/Uptime.ts`. `Uptime` doesn't declare a constructor, so [`attach`](ref:gateway/Seedcord.attach) only needs a key and the class.
 
 ```ts twoslash
 import { Plugin, Seedcord } from '@seedcord/gateway';
 
 declare const seedcord: Seedcord;
 
-class Uptime extends Plugin {
-    public async init(): Promise<void> {}
-}
+class Uptime extends Plugin {}
 
 // ---cut---
 export default seedcord.attach('uptime', Uptime);
@@ -40,7 +38,7 @@ export default seedcord.attach('uptime', Uptime);
 
 ## Calling it from a handler
 
-A handler doesn't import the plugin from `bot.ts`. It reads `this.core.uptime`, where `uptime` is the key from the `attach` call.
+A handler doesn't import the plugin from `bot.ts`. In a handler, read it from `this.core.uptime`, where `uptime` is the key from the `attach` call.
 
 ```ts twoslash title="src/handlers/UptimeCommand.ts"
 import { SlashHandler, SlashRoute } from '@seedcord/gateway';
@@ -50,7 +48,7 @@ import { Plugin } from '@seedcord/gateway';
 class Uptime extends Plugin {
     private startedAt = 0;
 
-    public async init(): Promise<void> {
+    public override async init(): Promise<void> {
         this.startedAt = Date.now();
     }
 
@@ -78,11 +76,11 @@ export class UptimeCommand extends SlashHandler<'uptime'> {
 }
 ```
 
-[Typing what you ship](/writing-plugins/typing) explains how the return type of `elapsed()` reaches `this.core`.
+To type `this.core.uptime`, run [`seedcord codegen`](/tooling/codegen) after you attach the plugin. [The Core rows](/plugins/typing#the-core-rows) on the typing page show how it gets the return type of `elapsed()` there.
 
-A handler can use every public member of your class except the ones that only seedcord uses: `init()`, [`ready()`](ref:core/Plugin.ready), [`dispose()`](ref:core/Plugin.dispose), [`codegen()`](ref:core/Plugin.codegen), [`onHmr()`](ref:core/Plugin.onHmr), [`dispatchMembers`](ref:core/Plugin.dispatchMembers) and [`prepareCommands()`](ref:core/Plugin.prepareCommands). `startedAt` in the first sample is private, so a handler reads the time through `elapsed()`, and TypeScript rejects a handler that writes to it. Keep connections and state private, and make public only the methods you want handlers to call.
+A handler can use every public member of your class except the ones that seedcord calls itself, like `init()`, [`ready()`](ref:core/Plugin.ready), [`dispose()`](ref:core/Plugin.dispose), and the hooks whose names start with `around`. `startedAt` in the first sample is private, so a handler has to read the time through `elapsed()`. TS flags a handler that writes to `startedAt`. Keep connections and state private, and make public only the methods you want handlers to call.
 
-Put work in `ready()` when it needs the logged-in client or the bot's application id, which `init()` can't read yet. Handlers start receiving interactions when the last startup phase, Ready, begins. `ready()` runs in that phase too, so a handler can call your method before `ready()` finishes. If a method reads something that `ready()` sets, check for it first. Throw if the handler can't do its job without it, and return early if it can skip the work. The full startup order is on [the lifecycle page](/plugins/lifecycle).
+Put work in `ready()` when it needs the logged-in client or the bot's application id. Neither is ready yet when `init()` runs in its default phase. Handlers start receiving interactions when the last startup phase, Ready, begins. `ready()` runs in that phase too, so a handler can call your method before `ready()` finishes. If a method reads something that `ready()` sets, check for it first. Throw if the handler can't do its job without it, and return early if it can skip the work. You can find the full startup order on [the lifecycle page](/plugins/lifecycle).
 
 <Callout type="transport">
 
@@ -92,33 +90,33 @@ On Cloudflare Workers, the first request waits for the whole startup, `ready()` 
 
 ## Adding a value to every handler
 
-Suppose your plugin translates messages, and each translation depends on the language of the user who ran the command. Without `dispatchMembers`, every handler would read that language from its interaction and pass it into every call. A function in your plugin's [`dispatchMembers`](ref:core/Plugin.dispatchMembers) reads the language once per interaction, so a handler calls `this.t('greet')` without passing it.
+Suppose your plugin stores settings for each guild, like how many warnings a member gets, and a handler needs the settings of the guild it runs in. Without `dispatchMembers`, every handler would read the guild id from its interaction and pass it into every call. With it, you only have to write one function in your plugin's [`dispatchMembers`](ref:core/Plugin.dispatchMembers) that looks up the settings. seedcord calls it once per interaction, so a handler reads `this.settings` without passing anything.
 
-```ts twoslash title="src/plugins/Translations.ts"
+```ts twoslash title="src/plugins/GuildSettings.ts"
 import { Plugin } from '@seedcord/gateway';
 
 import type { DispatchOrigin } from '@seedcord/gateway';
 
-const MESSAGES: Record<string, Record<string, string>> = {
-    'en-US': { greet: 'Hello' },
-    fr: { greet: 'Bonjour' }
-};
+interface Settings {
+    logChannel: string | null;
+    maxWarnings: number;
+}
 
-export class Translations extends Plugin {
+const DEFAULTS: Settings = { logChannel: null, maxWarnings: 3 };
+
+export class GuildSettings extends Plugin {
+    private readonly byGuild = new Map<string, Settings>();
+
     public override readonly dispatchMembers = {
-        t: (origin: DispatchOrigin) => {
-            const locale = origin.userLocale ?? origin.guildLocale;
-            const messages =
-                MESSAGES[locale ?? 'en-US'] ?? MESSAGES['en-US'];
-            return (key: string): string => messages?.[key] ?? key;
+        settings: ({ guildId }: DispatchOrigin): Settings => {
+            if (!guildId) return DEFAULTS;
+            return this.byGuild.get(guildId) ?? DEFAULTS;
         }
     };
-
-    public async init(): Promise<void> {}
 }
 ```
 
-`dispatchMembers` is a plain object of functions. seedcord calls each function once per interaction, and once per event if the event has a handler. Each handler gets what `t` returns as `this.t`. A function can be async, and handlers then get the value it resolves to.
+`dispatchMembers` is a plain object of functions. seedcord calls each function once per interaction, and once per event if the event has a handler. Each handler gets what `settings` returns as `this.settings`. If a function is async, handlers get the value it resolves to.
 
 Each function gets a [`DispatchOrigin`](ref:core/DispatchOrigin), with these fields:
 
@@ -132,55 +130,55 @@ origin.
 //     ^|
 ```
 
-An interaction always has `userId` and `userLocale`. The other fields can be null:
+Every field can be null in some cases:
 
 - `guildId` and `guildLocale` are null outside a guild.
 - `channelId` is null when the interaction or event doesn't happen in a channel.
-- `userId` is null on an event without a user, and `userLocale` is null on every gateway event.
+- `userId` is null on an event without a user, and `userLocale` is null on every event. An interaction always has both.
 
-That's why `t` falls back to `guildLocale` and then to the `'en-US'` messages.
+For that reason, `settings` returns the defaults when `guildId` is null.
 
-To type `this.t` on every handler, attach the plugin and run [`seedcord codegen`](/plugins/typing). Codegen writes one row for each key, and TypeScript reads the row's type from the function's return type. Leave the `dispatchMembers` object without a type annotation. With one, like `Record<string, (origin: DispatchOrigin) => unknown>`, `this.t` becomes `unknown`.
+To type `this.settings` on every handler, attach the plugin and run [`seedcord codegen`](/plugins/typing). Codegen writes one line for each key into `seedcord-gen.ts`, and TypeScript reads that line's type from the function's return type.
 
-```ts twoslash title="src/handlers/GreetCommand.ts"
+```ts twoslash title="src/handlers/LimitsCommand.ts"
 // ---cut-start---
 import { SlashHandler, SlashRoute } from '@seedcord/gateway';
 
+interface Settings {
+    logChannel: string | null;
+    maxWarnings: number;
+}
+
 declare module '@seedcord/gateway' {
     interface DispatchMemberValues {
-        t: (key: string) => string;
+        settings: Settings;
     }
     interface SlashRegistry {
-        greet: { options: {}; cache: 'cached' };
+        limits: { options: {}; cache: 'cached' };
     }
 }
 // ---cut-end---
-@SlashRoute('greet')
-export class GreetCommand extends SlashHandler<'greet'> {
+@SlashRoute('limits')
+export class LimitsCommand extends SlashHandler<'limits'> {
     public async execute(): Promise<void> {
-        await this.reply(this.t('greet'));
-        //                    ^?
+        const { maxWarnings } = this.settings;
+        //                           ^?
+        await this.reply(`Members get ${maxWarnings} warnings.`);
     }
 }
 ```
 
-`this.t` has the type that the `t` function returns. [Middleware](/checks/middleware) reads `this.t` too. [Gates](/checks/gates) and a [`Notice`](ref:core/Notice)'s `render` read it as `ctx.t`.
+`maxWarnings` is a `number` because the `settings` function returns `Settings`. You can also read `this.settings` in [middleware](/checks/middleware), and `ctx.settings` in [gates](/checks/gates) and in the `render` of a [`Notice`](ref:core/Notice).
 
-seedcord runs every plugin's `dispatchMembers` functions at the same time, and the handler waits until they've all returned or one has thrown. They run before middleware and gates, even for an interaction that a gate then refuses. So a slow function spends part of the [three seconds](/replying) that Discord gives a bot to answer an interaction. They also run for [autocomplete](/commands/autocomplete), which Discord sends as the user types. If only a few handlers need a value, give your plugin a method and call it through `this.core` in those handlers.
+seedcord runs every plugin's `dispatchMembers` functions at the same time, and the handler waits until they've all returned or one has thrown. They run before middleware and gates, even for an interaction that a gate then refuses. So a slow function uses up part of the [three seconds](/replying) that Discord gives a bot to answer an interaction. They also run for [autocomplete](/commands/autocomplete), which Discord sends as the user types. If only a few handlers need a value, give your plugin a method and call it through `this.core` in those handlers.
 
-If a function throws, seedcord skips the middleware and handlers for that interaction or event, and logs and publishes the error with the code `CorePluginMemberThrew`. seedcord answers a command, a component, a context menu or a modal with the built-in [`Fault`](ref:core/Fault) card. It skips your bot's `defaultError` here, because a card of your own might read the value that just failed. An autocomplete gets an empty list of choices. An event isn't answered at all.
+If a function throws, seedcord skips the middleware and handlers for that interaction or event and reports the error with the code `CorePluginMemberThrew`. An interaction gets the built-in [`Fault`](ref:core/Fault) card.
 
-`attach()` throws `CorePluginMemberReserved` if one of your `dispatchMembers` keys is a name that seedcord uses, like `reply`, `user` or `logger`. It throws `CoreDuplicateName` if another plugin already uses the key. If you attach a plugin that has `dispatchMembers` twice, `attach()` throws `CorePluginAttachedTwice`, because both copies add the same keys. A handler or middleware can't use your keys either. If one defines a method or getter with one of them, startup stops with `CoreDuplicateName`. If it sets a field with one, every dispatch to it fails with that code, since the field would replace your value.
-
-<Callout type="transport">
-
-Only a gateway bot receives events, so on an http bot the functions run once per interaction.
-
-</Callout>
+Each key becomes a member on every handler, so pick one that nothing else on a handler uses. `attach()` throws if the key is a name that seedcord uses, like `reply` or `user`, or if another plugin already uses it. The error message gives the key and what already has it.
 
 ## Closing what init() opened
 
-Without `dispose()`, a timer that `init()` starts keeps calling its callback after the bot begins shutting down. `seedcord dev` restarts your bot in the same process, so the timer from the last run still calls its callback, and any connection `init()` opened is still open. [`dispose()`](ref:core/Plugin.dispose) runs at shutdown, and it's where you close whatever `init()` started.
+Without `dispose()`, a timer that `init()` starts keeps calling its callback after the bot begins shutting down. `seedcord dev` restarts your bot in the same process, so the timer from the last run still calls its callback, and any connection `init()` opened is still open. [`dispose()`](ref:core/Plugin.dispose) runs at shutdown, and it's where you close whatever `init()` started. At shutdown, seedcord disposes your plugins in the reverse of the order you attached them. Any plugin attached before yours is still open while your `dispose()` runs.
 
 ```ts twoslash title="src/plugins/Heartbeat.ts"
 import { Plugin } from '@seedcord/gateway';
@@ -188,7 +186,7 @@ import { Plugin } from '@seedcord/gateway';
 export class Heartbeat extends Plugin {
     private timer: NodeJS.Timeout | undefined;
 
-    public async init(): Promise<void> {
+    public override async init(): Promise<void> {
         this.timer = setInterval(() => {
             this.logger.debug('still running');
         }, 30_000);
@@ -206,11 +204,11 @@ If `init()` throws, seedcord skips `dispose()`. If a plugin opens two things in 
 
 </Callout>
 
-[When init fails](/plugins/lifecycle#when-init-fails) covers what seedcord cleans up for you. On Cloudflare Workers the shutdown phases never run, so `dispose()` runs only when startup fails. Write state as soon as it changes. [On Cloudflare Workers](/plugins/lifecycle#on-cloudflare-workers) lists the other differences.
+On Cloudflare Workers the [shutdown phases never run](/plugins/lifecycle#on-cloudflare-workers), so write state as soon as it changes.
 
 ## Which base to import
 
-Each transport exports its own `Plugin` class. A transport is how the bot talks to Discord, either the gateway websocket or http interactions. The base you extend sets the type of `this.core`.
+Each transport exports its own `Plugin` class. A _transport_ is how the bot talks to Discord, either the gateway websocket or http interactions. The base you extend sets the type of `this.core`.
 
 {/* prettier-ignore-start */}
 
@@ -228,13 +226,13 @@ Each transport exports its own `Plugin` class. A transport is how the bot talks 
 
 </Callout>
 
-The base also sets which bots can attach the plugin. One on the gateway base attaches only to gateway bots, one on the http base only to http bots, and one on `@seedcord/core/plugin` to bots on either transport. The gateway base also runs only on a server, while the http base and `@seedcord/core/plugin` run on Workers too. [Where it runs](/writing-plugins/runtimes) covers how a plugin narrows that.
+The base also sets which bots can attach the plugin: gateway bots for the gateway base, http bots for the http base, and bots on either transport for `@seedcord/core/plugin`. The gateway base also runs only on a server. The http base and `@seedcord/core/plugin` also run on Workers. A plugin [can narrow that](/writing-plugins/runtimes).
 
-When you publish a plugin, extend `@seedcord/core/plugin` unless your plugin needs `bot`, `startup`, or `shutdown`, so that bots on both transports can attach it. If you write a plugin only for your own bot, extend your bot's transport base or `@seedcord/core/plugin`.
+To let bots on either transport attach a plugin you publish, extend `@seedcord/core/plugin` unless your plugin needs `bot`, `startup`, or `shutdown`. If you write a plugin only for your own bot, extend your bot's transport base or `@seedcord/core/plugin`.
 
 ## What the constructor takes
 
-A plugin often needs options, like a connection string or a label. The constructor's first parameter is the host, the bot that seedcord passes in when you call `attach`. Type it as `CoreBase` and pass it to `super`. You define every parameter after it. You pass their values to `attach` after the plugin class, and TypeScript checks their types. If you type the first parameter as a transport's `Core`, the `attach` call fails to compile, and [Typing what you ship](/writing-plugins/typing#why-the-first-parameter-is-corebase) gives the reason.
+A plugin often needs options, like a connection string or a label. The constructor's first parameter is the host, the bot that seedcord passes in when you call `attach`. Type it as `CoreBase` and pass it to `super`. You define every parameter after it. You pass their values to `attach` after the plugin class, and TypeScript checks their types. If you type the first parameter as a transport's `Core`, TS flags the `attach` call, and [the typing page](/writing-plugins/typing#why-the-first-parameter-is-corebase) explains why.
 
 ```ts twoslash
 import { Plugin } from '@seedcord/gateway';
@@ -249,17 +247,17 @@ export class Uptime extends Plugin {
         super(host);
     }
 
-    public async init(): Promise<void> {
+    public override async init(): Promise<void> {
         this.logger.info(`tracking ${this.label}`);
     }
 }
 ```
 
-`Uptime` takes `label` as its second parameter, so you write [`attach('uptime', Uptime, label)`](ref:gateway/Seedcord.attach).
+`Uptime` takes `label` as its second parameter, so you have to write [`attach('uptime', Uptime, label)`](ref:gateway/Seedcord.attach).
 
-Import `CoreBase` from the package you import `Plugin` from. On the `@seedcord/core/plugin` base, that's `@seedcord/core`, which a new bot doesn't install. Add it to your bot, and list it as a peer dependency when you publish the plugin, so the bot and the plugin share one copy. With two copies, `attach` rejects the plugin with the code `CorePluginFromOtherCore`. The `peerDependencies` entry is in [Publishing](/writing-plugins/publishing#the-peer-entry).
+Import `CoreBase` from the same package as `Plugin`. On the `@seedcord/core/plugin` base, that's `@seedcord/core`, which a new bot doesn't install. Add it to your bot, and when you publish the plugin, list it as a [peer dependency](/writing-plugins/publishing#the-peer-entry) so the bot and the plugin share one copy. With two copies, `attach` rejects the plugin with the code `CorePluginFromOtherCore`.
 
-The second argument to `super()` is an optional [`PluginLifecycleSpec`](ref:core/PluginLifecycleSpec), and every field in it is optional too. `init` and `dispose` can each take a `phase`, like [`StartupPhase.Login`](ref:core/StartupPhase), and a `timeout` in milliseconds. `ready` can take a `timeout`. Without them, `init()` runs in Configuration, `dispose()` runs in Disconnect, and the timeouts are 15000ms for `init()` and `ready()` and 10000ms for `dispose()`. A plugin that declares a `transport` or a `runtime` has to pass the spec, as [Where it runs](/writing-plugins/runtimes) shows. [The lifecycle page](/plugins/lifecycle#moving-a-method-to-another-phase) has a sample.
+The second argument to `super()` is an optional [`PluginLifecycleSpec`](ref:core/PluginLifecycleSpec). With it, you can move `init()` or `dispose()` to another phase and set each method's timeout, like the sample on [the lifecycle page](/plugins/lifecycle#moving-a-method-to-another-phase) does. A plugin that [declares a `transport` or a `runtime`](/writing-plugins/runtimes) has to pass that declaration in this argument.
 
 <Callout type="warning">
 
@@ -269,7 +267,7 @@ The constructor runs whenever something loads `bot.ts`. [`seedcord codegen`](/to
 
 ### Rejecting bad options
 
-Catch a bad option, like an empty label, while the bot starts, before anything connects. Call [`rejectOptions`](ref:core/Plugin.rejectOptions) from the constructor to stop the bot at the `attach` call.
+Catch a bad option, like an empty label, at startup before anything connects. Call [`rejectOptions`](ref:core/Plugin.rejectOptions) from the constructor to stop the bot at the `attach` call.
 
 ```ts twoslash
 import { Plugin } from '@seedcord/gateway';
@@ -284,8 +282,6 @@ export class Uptime extends Plugin {
         if (label.length === 0)
             this.rejectOptions('label is empty');
     }
-
-    public async init(): Promise<void> {}
 }
 ```
 
@@ -297,51 +293,46 @@ Uptime rejected its options. Label is empty.
 
 ## Logging
 
-Log through [`this.logger`](ref:core/Plugin.logger). It exists from the constructor onward and labels each line with your class name. The logger writes each line to a channel, a named stream that a bot can filter or silence. `attach` sets the channel to the key before your constructor runs. For example, if someone attaches your plugin as `metrics`, the logger writes every line to the `metrics` channel, and [the log channel section](/plugins#the-key-is-also-a-log-channel) shows how a bot filters it. To label one job's lines, call [`this.logger.withLabel('sync')`](ref:logger/Logger.withLabel), which returns a logger with that label on the same channel. [`withChannel()`](ref:logger/Logger.withChannel) returns one that writes to another channel.
+Log through [`this.logger`](ref:core/Plugin.logger). It exists from the constructor onward and labels each line with your class name. The logger writes each line to a _channel_, a named stream that a bot can filter or silence. `attach` sets the channel to the key before your constructor runs, so a plugin attached as `metrics` writes every line to the `metrics` channel. A bot can then [filter that channel](/plugins#the-key-is-also-a-log-channel).
+
+To label one job's lines, call [`this.logger.withLabel('sync')`](ref:logger/Logger.withLabel), which returns a logger with that label on the same channel. [`withChannel()`](ref:logger/Logger.withChannel) returns one that writes to another channel.
 
 ## Keeping records
 
-A plugin that schedules jobs or tracks how far a sync got needs to read those records again after a restart. [`this.kv`](ref:core/Plugin.kv) is a key-value store for your plugin. It stores records in the bot's [kv driver](/built-ins/drivers), under your plugin's key. The bot's own [`core.kv`](ref:core/CoreBase.kv) and every other plugin write under their own prefixes, so the records don't mix. Records are stored as JSON, which is why the sample below types `runAt` as a string. [Built-ins](/built-ins/) has the other collection methods and what JSON keeps.
+A plugin that tracks posted messages or how far a sync got needs to read those records again after a restart. [`this.kv`](ref:core/Plugin.kv) is a key-value store for your plugin. It stores records in the bot's [kv driver](/built-ins/drivers), under your plugin's key. The bot's own [`core.kv`](ref:core/CoreBase.kv) and every other plugin write under their own prefixes, so the records don't mix. Records are stored as JSON, which is why the sample below types `postedAt` as a string. For the other collection methods and the values that JSON can store, check out [the kv store page](/built-ins/). A restart loses them with the default driver, which keeps records in memory. To keep them, set `kv` in your bot's config to [a driver](/built-ins/drivers) that writes somewhere else.
 
 ```ts twoslash
 import { Plugin } from '@seedcord/gateway';
 // ---cut---
-interface Job {
+interface Post {
     channelId: string;
-    runAt: string;
+    postedAt: string;
 }
 
-export class Reminders extends Plugin {
-    private readonly jobs = this.kv.collection<Job>('job');
-
-    public async init(): Promise<void> {}
+export class Starboard extends Plugin {
+    private readonly posts = this.kv.collection<Post>('post');
+    private readonly tracked = new Map<string, Post>();
 
     public override async ready(): Promise<void> {
-        for await (const [id, job] of this.jobs.entries()) {
-            this.schedule(id, job);
+        for await (const [id, post] of this.posts.entries()) {
+            this.track(id, post);
         }
     }
 
-    public async add(id: string, job: Job): Promise<void> {
-        await this.jobs.set(id, job);
-        this.schedule(id, job);
+    public async add(id: string, post: Post): Promise<void> {
+        await this.posts.set(id, post);
+        this.track(id, post);
     }
 
-    private schedule(id: string, job: Job): void {
-        this.logger.debug(`${id} runs at ${job.runAt}`);
+    private track(id: string, post: Post): void {
+        this.tracked.set(id, post);
+        this.logger.debug(`${id} posted at ${post.postedAt}`);
     }
 }
 ```
 
-`add` saves a job before it schedules it, so a crash between the two still leaves the job for `ready()` to find after a restart. The restore runs in `ready()`, after the bot has started. If a job is already due by then, a real `schedule()` sends its message right away.
+`add` saves a post before it tracks it, so a crash between the two still leaves the post for `ready()` to find after a restart. The restore runs in `ready()` after the bot has started. By then, a `track()` that does real work could fetch the starred message from Discord.
 
-Handlers can call `add()` while `ready()` is still restoring, so the same id can reach `schedule()` twice. Make `schedule()` replace any timer it already holds for that id. A large collection can also take longer to restore than the 15 seconds `ready()` gets by default, and some drivers can't list their records at all. [Drivers](/built-ins/drivers) lists which ones.
+Handlers can call `add()` while `ready()` is still restoring, so the same id can reach `track()` twice. Keep `track()` safe to call twice for one id, like the `Map` here, which replaces the first entry.
 
-`jobs` reads `this.kv` in a field initializer. That works because `attach` sets it before your constructor runs, so the constructor and every method can read it too. Each key keeps its own records:
-
-- If a bot attaches `Reminders` twice under two keys, each one keeps its own jobs.
-- If the bot renames the key, the plugin starts empty. The driver still holds the records under the old key.
-
-The default driver keeps records in memory, so a restart loses them. To keep them, set `kv` in your bot's config to a driver that writes somewhere else. [Drivers](/built-ins/drivers) has a sample for each backend.
-
-If you build a plugin with `new`, as in a test, it never gets a key, and `this.kv` throws `CorePluginKvOutsideAttach` if you read it.
+`posts` reads `this.kv` in a field initializer, which works because `attach` sets it before your constructor runs. The records belong to the attach key, so if the bot renames the key, the plugin starts empty.

@@ -27,7 +27,7 @@
 
 Both seedcord transports depend on it and re-export it, and every handler, subscriber, and plugin in a bot has a `this.logger`. Install it directly to use the same logger in a script or a tool outside a bot.
 
-seedcord is pre-1.0, so a minor version can break your code. Each release's changelog says what changed and how to update.
+seedcord finally has a release candidate! The framework is very stable now, though you may need to change your code if we find things that need small breaking fixes. The changelog will have everything you need to safely update your code.
 
 ## Installation
 
@@ -49,3 +49,7 @@ logger.warn('retrying after a timeout');
 ```
 
 The [logging guide](https://seedcord.org/guide/built-ins/logging) covers channels, and the [logger config guide](https://seedcord.org/guide/built-ins/logger-config) covers levels and sinks.
+
+---
+
+<p align="center"><sub>Built by <a href="https://github.com/materwelonDhruv">@materwelonDhruv</a></sub></p>

@@ -1,8 +1,10 @@
 import { SlashRoute } from '@seedcord/core';
 import { DispatchContext } from '@seedcord/core/internal';
 import { SeedcordErrorCode } from '@seedcord/errors';
+import { HostReader } from '@seedcord/types/internal';
 import { describe, expect, expectTypeOf, it } from 'vite-plus/test';
 
+import { gatewayReader } from '#handlers/gatewayReader';
 import { SlashHandler } from '#handlers/interaction/SlashHandler';
 import { built } from '#tests/utils/built';
 
@@ -140,7 +142,7 @@ class UnionOptionsHandler extends SlashHandler<'mute' | 'note'> {
     }
 }
 
-// each match case is typed for its own route, recovering getters that the union view leaves out
+// each match case is typed for its own route, recovering getters that the union view doesn't include
 class PerCaseNarrowing extends SlashHandler<'mute' | 'note'> {
     async execute(): Promise<void> {
         await this.match({
@@ -263,7 +265,7 @@ class UnknownGenericRoute extends SlashHandler<'ghost'> {
 }
 
 // justified: match reads only commandName and the sub getters off the event
-const core = {} as unknown as Core;
+const core = { [HostReader]: gatewayReader } as unknown as Core;
 function slashInteraction(commandName: string): ChatInputCommandInteraction<'cached'> {
     return {
         commandName,
@@ -272,7 +274,7 @@ function slashInteraction(commandName: string): ChatInputCommandInteraction<'cac
 }
 
 describe('SlashHandler', () => {
-    it('throws MatchCaseMissing for a prototype-named route with no case', async () => {
+    it('throws MatchCaseMissing for a prototype-named route without a case', async () => {
         class Mod extends SlashHandler<'kick' | 'warn'> {
             async execute(): Promise<void> {
                 await this.match({

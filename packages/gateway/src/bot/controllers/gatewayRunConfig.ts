@@ -1,5 +1,4 @@
-import { DispatchContext } from '@seedcord/core/internal';
-import { DiscordAPIError } from 'discord.js';
+import { DispatchContext, isEphemeralByDefault } from '@seedcord/core/internal';
 
 import { autocompleteResponder } from '#bot/autocompleteResponder';
 import { interactionGateContext, interactionOrigin } from '#bot/gates/context';
@@ -34,12 +33,15 @@ export function repliableRunConfig<Kind extends MiddlewareKind>(run: RepliableRu
     const { resolved, core, middlewares } = run;
     const { event, ctor: Ctor } = resolved;
     const dispatch = dispatchOf(resolved);
-    const sender = new ReplySender(event, dispatch, core.bus);
+    const sender = new ReplySender(event, dispatch, core.bus, isEphemeralByDefault(core.config.bot.interactions));
     return runConfig(run, dispatch, {
         sender,
         gateContext: () => interactionGateContext(event, core, dispatch),
         handler: () => new Ctor(event, core, dispatch, sender),
-        middlewares: middlewares.map((Middleware) => () => new Middleware(event, core, dispatch, sender))
+        middlewares: middlewares.map((Middleware) => ({
+            name: Middleware.name,
+            build: () => new Middleware(event, core, dispatch, sender)
+        }))
     });
 }
 
@@ -61,7 +63,6 @@ function runConfig<Kind extends InteractionKind>(
         dispatch,
         core,
         HandlerCtor: ctor,
-        apiError: DiscordAPIError,
         logger,
         interactionId: event.id,
         origin: interactionOrigin(event),

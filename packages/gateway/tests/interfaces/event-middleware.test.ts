@@ -8,7 +8,7 @@ import { EventMiddleware } from '#handlers/event';
 import { InteractionMiddleware } from '#handlers/interaction';
 
 import type { Core } from '#interfaces/Core';
-import type { ValidNonInteractionKeys } from '#src/handlers/interactionTypes';
+import type { GatewayEventName } from '#src/handlers/interactionTypes';
 import type { ClientEvents } from 'discord.js';
 
 const core = {} as unknown as Core;
@@ -61,7 +61,7 @@ void MultiType;
 class CatchallType extends EventMiddleware {
     async execute(): Promise<void> {
         expectTypeOf(this.event).toEqualTypeOf<never>();
-        expectTypeOf(this.route).toEqualTypeOf<ValidNonInteractionKeys>();
+        expectTypeOf(this.route).toEqualTypeOf<GatewayEventName>();
         await Promise.resolve();
     }
 }
@@ -113,7 +113,7 @@ class GoodMulti extends EventMiddleware<Events.MessageCreate | Events.MessageUpd
 }
 void GoodMulti;
 
-// the generic lists an event that { events } leaves out
+// the generic lists an event that { events } doesn't include
 // @ts-expect-error events lists messageCreate, the generic is guildMemberAdd
 @RegisterEventMiddleware({ events: [Events.MessageCreate] })
 class BadMismatch extends EventMiddleware<Events.GuildMemberAdd> {

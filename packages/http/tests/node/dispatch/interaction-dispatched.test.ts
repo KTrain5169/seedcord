@@ -11,7 +11,7 @@ import { InteractionMiddleware } from '#handlers/interaction/InteractionMiddlewa
 import { SlashHandler } from '#handlers/interaction/SlashHandler';
 import { dispatchInteraction } from '#src/dispatch/dispatchInteraction';
 import { testCore } from '#tests/helpers/core';
-import { nullPathConfig, VALID_TOKEN } from '#tests/helpers/fixtures';
+import { folderlessConfig, VALID_TOKEN } from '#tests/helpers/fixtures';
 import { resolvedSlash } from '#tests/helpers/interactions';
 
 import { slashPayload } from './harness';
@@ -136,33 +136,31 @@ const autocompletePayload = (): object => ({ ...slashPayload('search'), type: 4 
 
 async function dispatchedFor(resolved: ResolvedInteraction): Promise<SubscriptionData<'interactionDispatched'>[]> {
     Envapter.useSource(new PortableSource({}));
-    const core = testCore(nullPathConfig, VALID_TOKEN);
+    const core = testCore(folderlessConfig, VALID_TOKEN);
     const published: SubscriptionData<'interactionDispatched'>[] = [];
     core.bus.on('interactionDispatched', (payload) => published.push(payload));
 
-    const execute = await dispatchInteraction({
+    await dispatchInteraction({
         resolved,
         core,
         middlewares: new MiddlewareRegistry<InteractionMiddlewareConstructor>(interactionMiddleware)
     });
-    await execute?.();
     return published;
 }
 
-async function dispatchedThrough(middleware: InteractionMiddlewareConstructor): Promise<{
-    execute: (() => Promise<void>) | null;
-    published: SubscriptionData<'interactionDispatched'>[];
-}> {
+async function dispatchedThrough(
+    middleware: InteractionMiddlewareConstructor
+): Promise<SubscriptionData<'interactionDispatched'>[]> {
     Envapter.useSource(new PortableSource({}));
-    const core = testCore(nullPathConfig, VALID_TOKEN);
+    const core = testCore(folderlessConfig, VALID_TOKEN);
     const published: SubscriptionData<'interactionDispatched'>[] = [];
     core.bus.on('interactionDispatched', (payload) => published.push(payload));
 
     const middlewares = new MiddlewareRegistry<InteractionMiddlewareConstructor>(interactionMiddleware);
     middlewares.register(middleware);
 
-    const execute = await dispatchInteraction({ resolved: resolvedSlash('ok', OkHandler), core, middlewares });
-    return { execute, published };
+    await dispatchInteraction({ resolved: resolvedSlash('ok', OkHandler), core, middlewares });
+    return published;
 }
 
 afterEach(() => {
@@ -186,9 +184,22 @@ describe('interactionDispatched from the http dispatcher', () => {
         });
     });
 
+    it('publishes interactionDispatching with the interaction id', async () => {
+        const core = testCore(folderlessConfig, VALID_TOKEN);
+        const starts: SubscriptionData<'interactionDispatching'>[] = [];
+        core.bus.on('interactionDispatching', (payload) => starts.push(payload));
+
+        await dispatchInteraction({
+            resolved: resolvedSlash('ok', OkHandler),
+            core,
+            middlewares: new MiddlewareRegistry<InteractionMiddlewareConstructor>(interactionMiddleware)
+        });
+
+        expect(starts[0]?.interactionId).toBe('int-1');
+    });
+
     it('runs a registered middleware on a matching dispatch', async () => {
-        const { execute, published } = await dispatchedThrough(Audit);
-        await execute?.();
+        const published = await dispatchedThrough(Audit);
 
         expect(ran).toEqual(['Audit']);
         expect(published[0]).toMatchObject({ routeId: 'slash:ok', outcome: 'handled' });
@@ -196,30 +207,27 @@ describe('interactionDispatched from the http dispatcher', () => {
 
     it('shares one ack state between the chain and the handler', async () => {
         // a reply() after the chain's defer() is illegal on one shared sender
-        const { execute, published } = await dispatchedThrough(Defers);
-        await execute?.();
+        const published = await dispatchedThrough(Defers);
 
         expect(published[0]).toMatchObject({ routeId: 'slash:ok', outcome: 'failed' });
     });
 
     it('answers a Notice thrown from the chain the way a gate refusal answers', async () => {
-        const { execute, published } = await dispatchedThrough(Refuses);
+        const published = await dispatchedThrough(Refuses);
 
-        expect(execute).toBeNull();
         expect(published[0]).toMatchObject({ routeId: 'slash:ok', outcome: 'refused' });
     });
 
     it('skips a middleware whose kinds omit the dispatched kind', async () => {
         // justified: the chain only builds a kind-filtered middleware for the kind its ctor accepts
-        const { execute } = await dispatchedThrough(ButtonOnly as InteractionMiddlewareConstructor);
-        await execute?.();
+        await dispatchedThrough(ButtonOnly as InteractionMiddlewareConstructor);
 
         expect(ran).toEqual([]);
     });
 
     it('reads the actor off member.user in a guild', async () => {
         Envapter.useSource(new PortableSource({}));
-        const core = testCore(nullPathConfig, VALID_TOKEN);
+        const core = testCore(folderlessConfig, VALID_TOKEN);
         const published: SubscriptionData<'interactionDispatched'>[] = [];
         core.bus.on('interactionDispatched', (payload) => published.push(payload));
 
@@ -230,30 +238,28 @@ describe('interactionDispatched from the http dispatcher', () => {
             guild_id: 'g1'
         };
 
-        const execute = await dispatchInteraction({
+        await dispatchInteraction({
             resolved: resolvedSlash('ok', OkHandler, payload),
             core,
             middlewares: new MiddlewareRegistry<InteractionMiddlewareConstructor>(interactionMiddleware)
         });
-        await execute?.();
 
         expect(published[0]).toMatchObject({ userId: 'guild-user', guildId: 'g1' });
     });
 
     it('flags an unmatched route as a fallback and publishes one route id across both keys', async () => {
         Envapter.useSource(new PortableSource({}));
-        const core = testCore(nullPathConfig, VALID_TOKEN);
+        const core = testCore(folderlessConfig, VALID_TOKEN);
         const dispatched: SubscriptionData<'interactionDispatched'>[] = [];
         const written: SubscriptionData<'responseAttempted'>[] = [];
         core.bus.on('interactionDispatched', (payload) => dispatched.push(payload));
         core.bus.on('responseAttempted', (payload) => written.push(payload));
 
-        const execute = await dispatchInteraction({
+        await dispatchInteraction({
             resolved: { ...resolvedSlash('unregistered', OkHandler, slashPayload('ok')), fallback: true },
             core,
             middlewares: new MiddlewareRegistry<InteractionMiddlewareConstructor>(interactionMiddleware)
         });
-        await execute?.();
 
         expect(dispatched).toHaveLength(1);
         expect(dispatched[0]).toMatchObject({ routeId: 'slash:unregistered', fallback: true });
@@ -281,7 +287,7 @@ describe('interactionDispatched from the http dispatcher', () => {
         expect(published[0]).toMatchObject({ routeId: 'slash:silent', outcome: 'refused' });
     });
 
-    it('reports failed when a gate throws a reporting Fault, since the gate itself broke', async () => {
+    it('reports failed when a gate throws a reporting Fault since the gate itself broke', async () => {
         const published = await dispatchedFor(resolvedSlash('brokengate', BrokenGateHandler));
 
         expect(published).toHaveLength(1);
@@ -324,16 +330,15 @@ describe('interactionDispatched from the http dispatcher', () => {
 
     it('publishes responseAttempted from the handler own reply, carrying the route id', async () => {
         Envapter.useSource(new PortableSource({}));
-        const core = testCore(nullPathConfig, VALID_TOKEN);
+        const core = testCore(folderlessConfig, VALID_TOKEN);
         const sent: SubscriptionData<'responseAttempted'>[] = [];
         core.bus.on('responseAttempted', (payload) => sent.push(payload));
 
-        const execute = await dispatchInteraction({
+        await dispatchInteraction({
             resolved: resolvedSlash('ok', OkHandler),
             core,
             middlewares: new MiddlewareRegistry<InteractionMiddlewareConstructor>(interactionMiddleware)
         });
-        await execute?.();
 
         expect(sent).toHaveLength(1);
         expect(sent[0]).toMatchObject({
@@ -347,11 +352,11 @@ describe('interactionDispatched from the http dispatcher', () => {
     // the choices callback reports through its own path. it bypasses the reply surface
     it('publishes responseAttempted for an autocomplete choices response', async () => {
         Envapter.useSource(new PortableSource({}));
-        const core = testCore(nullPathConfig, VALID_TOKEN);
+        const core = testCore(folderlessConfig, VALID_TOKEN);
         const sent: SubscriptionData<'responseAttempted'>[] = [];
         core.bus.on('responseAttempted', (payload) => sent.push(payload));
 
-        const execute = await dispatchInteraction({
+        await dispatchInteraction({
             resolved: {
                 kind: InteractionKind.Autocomplete,
                 route: 'search',
@@ -363,7 +368,6 @@ describe('interactionDispatched from the http dispatcher', () => {
             core,
             middlewares: new MiddlewareRegistry<InteractionMiddlewareConstructor>(interactionMiddleware)
         });
-        await execute?.();
 
         expect(sent).toHaveLength(1);
         expect(sent[0]).toMatchObject({

@@ -1,4 +1,4 @@
-/** Event map without events, the default for an emitter that emits nothing. */
+/** An empty event map, the default for an emitter that never emits. */
 export type NoEvents = Record<never, readonly unknown[]>;
 
 /**
@@ -10,6 +10,9 @@ export type EventMap<TEvents extends object> = { [K in keyof TEvents]: readonly 
 
 /** @internal */
 export type EventKey<TEvents extends object> = Extract<keyof TEvents, string | symbol>;
+
+// returns unknown because emitSafe waits on a returned promise and ignores any other value
+export type Listener<TArgs extends readonly unknown[]> = (...args: TArgs) => unknown;
 
 /**
  * Options for {@link TypedEventEmitter.waitFor}.

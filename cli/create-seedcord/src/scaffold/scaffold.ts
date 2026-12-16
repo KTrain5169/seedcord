@@ -31,33 +31,39 @@ interface DependencyOutcome {
     failed: boolean;
 }
 
-export type ScaffoldResult = { created: false } | ({ created: true } & DependencyOutcome);
+export type ScaffoldResult = { failures: readonly unknown[] } & (
+    | { created: false }
+    | ({ created: true } & DependencyOutcome)
+);
 
+interface ScaffoldJob extends ScaffoldInput {
+    readonly failures: unknown[];
+}
+
+// a peer gets the major that seedcord supports, otherwise a new major on npm fails the peer check in a new bot
 const DEV_PACKAGES = [
     '@seedcord/eslint-config',
     '@seedcord/tsconfig',
     // @seedcord/tsconfig sets types: ['node']
     '@types/node',
     // @seedcord/eslint-config takes this as a required peer
-    'eslint',
+    'eslint@10',
     // eslint reads eslint.config.ts through jiti
     'jiti',
     'prettier',
     'seedcord',
     // typescript-eslint 8 caps typescript below 6.1
     'typescript@~6.0',
-    // seedcord's peer range
-    'vite@^8.3.4'
+    'vite@8'
 ];
-// both are betas, pinned to the versions seedcord's own edge tests run on
-const EDGE_DEV_PACKAGES = ['cf@1.0.0-beta.26', '@cloudflare/vite-plugin@2.0.0-beta.v.8'];
+const EDGE_DEV_PACKAGES = ['cf', '@cloudflare/vite-plugin@2'];
 // the starters import ButtonStyle and TextInputStyle from discord-api-types
-const SHARED_PACKAGES = ['@discordjs/builders', 'discord-api-types', 'envapt'];
+const SHARED_PACKAGES = ['@discordjs/builders@1', 'discord-api-types', 'envapt@9'];
 
 const NEXT_TAGGED_PACKAGES = new Set(['seedcord', '@seedcord/gateway', '@seedcord/http']);
 
 function runtimePackages({ isGateway }: TemplateContext): string[] {
-    const transport = isGateway ? ['@seedcord/gateway', 'discord.js'] : ['@seedcord/http'];
+    const transport = isGateway ? ['@seedcord/gateway', 'discord.js@14'] : ['@seedcord/http'];
     return [...transport, ...SHARED_PACKAGES];
 }
 
@@ -69,7 +75,7 @@ function withReleaseTag(name: string): string {
     return isPrerelease && NEXT_TAGGED_PACKAGES.has(name) ? `${name}@next` : name;
 }
 
-// cf is in the first add, since bun runs the project's postinstall after every one
+// cf is in the first add since bun runs the project's postinstall after every one
 function addCommands(manager: PackageManager, context: TemplateContext): ResolvedCommand[] {
     return [
         manager.add(devPackages(context).map(withReleaseTag), true),
@@ -86,23 +92,24 @@ async function writeTree(target: string, files: { path: string; contents: string
 }
 
 // a throw here would cut the summary in index.ts short
-async function succeeded(steps: StepUi, label: StepLabel, work: () => Promise<unknown>): Promise<boolean> {
+async function succeeded(job: ScaffoldJob, label: StepLabel, work: () => Promise<unknown>): Promise<boolean> {
     try {
-        await steps.run(label, work);
+        await job.steps.run(label, work);
         return true;
-    } catch {
+    } catch (error: unknown) {
         // StepUi has already printed the failure
+        job.failures.push(error);
         return false;
     }
 }
 
-async function gitNoticeFor(input: ScaffoldInput, run: CommandRunner, plan: GitPlan): Promise<string | null> {
+async function gitNoticeFor(input: ScaffoldJob, run: CommandRunner, plan: GitPlan): Promise<string | null> {
     if (!plan.init) {
         input.steps.skip('git');
         return plan.notice;
     }
 
-    const committed = await succeeded(input.steps, 'git', async () => {
+    const committed = await succeeded(input, 'git', async () => {
         await run('git', ['init'], input.target);
         await run('git', ['add', '.'], input.target);
         await run('git', ['commit', '-m', 'chore: create seedcord bot'], input.target);
@@ -112,15 +119,16 @@ async function gitNoticeFor(input: ScaffoldInput, run: CommandRunner, plan: GitP
 }
 
 async function formatAndWriteTypes(
-    { manager, steps, target }: ScaffoldInput,
+    job: ScaffoldJob,
     run: CommandRunner,
     { isEdge }: TemplateContext
 ): Promise<boolean> {
+    const { manager, target } = job;
     const format = manager.exec(['prettier', '--write', '.']);
     const codegen = manager.exec(['seedcord', 'codegen']);
 
-    const formatted = await succeeded(steps, 'format', () => run(format.command, format.args, target));
-    const generated = await succeeded(steps, 'types', async () => {
+    const formatted = await succeeded(job, 'format', () => run(format.command, format.args, target));
+    const generated = await succeeded(job, 'types', async () => {
         await run(codegen.command, codegen.args, target);
         if (!isEdge) return;
 
@@ -133,7 +141,7 @@ async function formatAndWriteTypes(
 }
 
 async function setUpDependencies(
-    input: ScaffoldInput,
+    input: ScaffoldJob,
     run: CommandRunner,
     context: TemplateContext
 ): Promise<DependencyOutcome> {
@@ -143,7 +151,7 @@ async function setUpDependencies(
     const commands = answers.install ? adds : adds.map((add) => manager.lockfileOnly(add));
 
     const notices: string[] = [];
-    const added = await succeeded(steps, 'deps', async () => {
+    const added = await succeeded(input, 'deps', async () => {
         for (const { command, args } of commands) {
             const warning = await run(command, args, target);
             if (warning !== null) notices.push(warning);
@@ -161,8 +169,8 @@ async function setUpDependencies(
 }
 
 // scaffold deletes this directory when writing fails; every step after it keeps the tree
-async function writeProject(input: ScaffoldInput, context: TemplateContext, existed: boolean): Promise<boolean> {
-    const written = await succeeded(input.steps, 'files', async () => {
+async function writeProject(input: ScaffoldJob, context: TemplateContext, existed: boolean): Promise<boolean> {
+    const written = await succeeded(input, 'files', async () => {
         await mkdir(input.target, { recursive: true });
         const files = await Promise.all([
             renderTemplates(input.templatesRoot, context),
@@ -187,15 +195,17 @@ export async function scaffold(input: ScaffoldInput, run: CommandRunner): Promis
     const parent = dirname(input.target);
     await mkdir(parent, { recursive: true });
 
+    const job: ScaffoldJob = { ...input, failures: [] };
     const plan = gitPlanFrom(await probeGit(parent), input.answers.git);
     const context = buildContext(input.answers, { developerUsername: plan.developerUsername, manager: input.manager });
-    if (!(await writeProject(input, context, existed))) return { created: false };
+    if (!(await writeProject(job, context, existed))) return { created: false, failures: job.failures };
 
-    const outcome = await setUpDependencies(input, run, context);
-    const gitNotice = await gitNoticeFor(input, run, plan);
+    const outcome = await setUpDependencies(job, run, context);
+    const gitNotice = await gitNoticeFor(job, run, plan);
 
     return {
         created: true,
+        failures: job.failures,
         ...outcome,
         notices: gitNotice === null ? outcome.notices : [...outcome.notices, gitNotice]
     };

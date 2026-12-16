@@ -9,12 +9,10 @@ import chalk from 'chalk';
 
 import { CloudflareWorker } from '#commands/build/builder/CloudflareWorker';
 import { workerEntry } from '#commands/build/builder/workerEntry';
-import { listenHostFor } from '#commands/dev/tunnel/listenHost';
+import { listenHostFor, stableUrlOf } from '#commands/dev/tunnel/listenHost';
 import { rethrowVitePluginError } from '#core/config/vitePlugins';
-import { BOT_ENVIRONMENT, botEnvironment } from '#core/modules/botEnvironment';
+import { botEnvironment } from '#core/modules/botEnvironment';
 import { openModuleLoader } from '#core/modules/openModuleLoader';
-import { openViteServer } from '#core/modules/openViteServer';
-import { mergeViteConfig } from '#core/modules/userCodeConfig';
 import { WorkerEnv } from '#core/modules/workerEnv';
 import { functionExportsOf } from '#core/modules/workerExports';
 
@@ -37,7 +35,6 @@ import type {
 import type { Plugin, ViteDevServer } from 'vite';
 
 interface EdgeStarted extends StartedRuntime {
-    readonly server: ViteDevServer;
     readonly port: number;
 }
 
@@ -62,71 +59,77 @@ function invokeErrorsAsJson(): Plugin {
     };
 }
 
-export class EdgeDevRuntime extends BaseDevRuntime<EdgeStarted> {
+export class EdgeDevRuntime extends BaseDevRuntime<ResolvedEdgeTarget, EdgeStarted> {
     private settleStart?: (() => void) | undefined;
 
-    public constructor(private readonly target: ResolvedEdgeTarget) {
-        super();
-    }
-
     protected async open(context: DevRuntimeContext, resources: AsyncDisposableStack): Promise<EdgeStarted> {
-        const { config } = context;
+        const { config } = this;
         const { files } = context;
-        const { viteRoot } = this.target;
+        const { target } = config;
+        const { viteRoot } = target;
+        const rootKey = BotLayout.keyUnder(viteRoot, config.root);
         resources.use(fenceSignals());
+
         // ServerHost installs these for a server bot. the edge Seedcord does not
         installNodeDefaults();
         this.emit(context, { type: 'progress', status: 'Loading Cloudflare plugin…' });
-        const [folders, cloudflare, workerEnv] = await Promise.all([
-            files.foldersIncludingEmpty(),
-            CloudflareWorker.load(this.target),
-            WorkerEnv.load(this.target.cloudflareConfig, config.viteMode)
+        const [lists, cloudflare, workerEnv] = await Promise.all([
+            files.builtLists(),
+            CloudflareWorker.load(target),
+            WorkerEnv.load(target.cloudflareConfig, config.viteMode)
         ]);
-        const nodeCopy = await openModuleLoader(dirname(config.configFile), this.target, config.viteMode, config, {
-            watch: devWatchOptions(files.layout),
+        const nodeCopy = await openModuleLoader(dirname(config.configFile), target, config.viteMode, config, {
+            watch: devWatchOptions(files.layout, config.client.dir),
             workerEnv
         }).catch(rethrowVitePluginError);
         resources.use(nodeCopy);
         // vite reruns the entry's load hook after any update that reaches the entry. bot.ts throws when it runs a second time
         let functionExports: Promise<string[]> | undefined;
-        const hmr = this.openHmr(context, BOT_ENVIRONMENT, resources, [
-            basename(this.target.cloudflareConfig),
-            ...workerEnv.files
-        ]);
-        const server = await openViteServer(
+        const hmr = this.openHmr(context, resources, [basename(target.cloudflareConfig), ...workerEnv.files]);
+
+        const plugins = [
+            workerEntry({
+                layout: files.layout,
+                lists,
+                instanceKey: BotLayout.keyUnder(viteRoot, config.instance),
+                rootKey,
+                functionExports: () => (functionExports ??= this.readFunctionExports(context, nodeCopy)),
+                mode: { kind: 'dev', root: config.root, cwd: process.cwd() }
+            }),
+            hmr.plugin,
+            invokeErrorsAsJson(),
+            cloudflare.plugins(),
+            files.client.vitePlugin({ edge: true }),
+            config.vitePlugins.create()
+        ];
+
+        const pageServer = await this.openPageServer(
+            context,
             resources,
-            mergeViteConfig(edgeViteConfig(files.layout, viteRoot), {
-                mode: config.viteMode,
-                plugins: [
-                    workerEntry({
-                        layout: files.layout,
-                        folders,
-                        instanceKey: BotLayout.keyUnder(viteRoot, config.instance),
-                        rootKey: BotLayout.keyUnder(viteRoot, config.root),
-                        functionExports: () => (functionExports ??= this.readFunctionExports(context, nodeCopy)),
-                        mode: { kind: 'dev', root: config.root, cwd: process.cwd() }
-                    }),
-                    hmr.plugin,
-                    invokeErrorsAsJson(),
-                    cloudflare.plugins(),
-                    config.vitePlugins.create()
-                ]
-            })
-        ).catch(rethrowVitePluginError);
-        await loadWorkerEntry(server.middlewares, config.instance);
-        const endpoint = await listenForInteractions(server.middlewares, {
-            port: this.target.port,
+            (sockets) => edgeViteConfig(files.layout, viteRoot, config, sockets),
+            plugins
+        );
+
+        await loadWorkerEntry(pageServer.middlewares, config.instance);
+
+        const endpoint = await listenForInteractions(pageServer, {
+            port: target.port,
             host: listenHostFor(config.tunnel),
             configFile: config.configFile
         });
+
         resources.use(endpoint.server);
-        // close() waits on open keep-alive sockets
-        resources.defer(() => endpoint.server.closeAllConnections());
-        return { context, server, modules: nodeCopy, hmr, port: endpoint.port, resources };
+        // close() waits on open keep-alive sockets and on the browser's sockets to vite
+        resources.defer(() => {
+            endpoint.server.closeAllConnections();
+            pageServer.closeSockets();
+        });
+
+        return { context, modules: nodeCopy, hmr, port: endpoint.port, pageServer, resources };
     }
 
     private async readFunctionExports(context: DevRuntimeContext, modules: ModuleLoader): Promise<string[]> {
-        const { instance } = context.config;
+        const { instance } = this.config;
         this.emit(context, { type: 'progress', status: `Importing ${displayPath(instance)}…` });
         const names = await functionExportsOf(modules, instance);
         this.emit(context, { type: 'progress', status: 'Starting workerd…' });
@@ -135,17 +138,14 @@ export class EdgeDevRuntime extends BaseDevRuntime<EdgeStarted> {
 
     // workerd runs its own copy of the bot
     public startBot(_instance: SeedcordInstance): Promise<string | undefined> {
-        const { context, server, port } = this.require('startBot');
-        const cli = workerChannel(server);
+        const { pageServer, port } = this.require('startBot');
+        const cli = workerChannel(pageServer.vite);
         return new Promise((resolve, reject) => {
             this.settleStart = () => resolve(undefined);
-            cli.on('seedcord:started', ({ username }) => {
-                // discord pings the endpoint as soon as the tunnel points it here
-                this.emit(context, { type: 'server-port', port });
-                resolve(username);
-            });
+            cli.on('seedcord:started', ({ username }) => resolve(username));
             cli.on('seedcord:start-failed', ({ error }) => reject(fromWireError(error)));
-            cli.send('seedcord:start', { colorLevel: chalk.level });
+            const url = stableUrlOf(this.config.tunnel) ?? `http://localhost:${String(port)}`;
+            cli.send('seedcord:start', { colorLevel: chalk.level, url, port });
         });
     }
 

@@ -26,19 +26,26 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - id: gate
-        uses: $/.github/actions/check-eligibility
+      - name: Setup workspace
+        uses: $/.github/actions/setup-scripts
         with:
-          branch: ${{ github.event.workflow_run.head_branch || github.ref_name }}
+          cache: false
+      - id: gate
+        run: vp run release:gate
+        env:
+          BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
 
   npm-publish:
     needs: eligibility
     if: ${{ needs.eligibility.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ vars.TURBO_TEAM }}
     outputs:
-      published: ${{ steps.changesets.outputs.published }}
-      publishedPackages: ${{ steps.changesets.outputs['published-packages'] }}
+      published: ${{ steps.plan.outputs.packages != '[]' }}
+      publishedPackages: ${{ steps.plan.outputs.packages }}
     permissions:
       contents: write
       id-token: write
@@ -50,14 +57,17 @@ jobs:
           persist-credentials: false
       - name: Turbo cache
         uses: $/.github/actions/turbo-cache
-        with:
-          turbo_token: ${{ secrets.TURBO_TOKEN }}
-          turbo_team: ${{ vars.TURBO_TEAM }}
       - name: Setup workspace
         uses: $/.github/actions/setup
         with:
           cache: false
           registry-url: https://registry.npmjs.org
+
+      - name: Plan the release
+        id: plan
+        run: |
+          vp run release:plan --out "$RUNNER_TEMP/release-packages.json"
+          echo "packages=$(jq -c . "$RUNNER_TEMP/release-packages.json")" >> "$GITHUB_OUTPUT"
 
       - id: changesets
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
@@ -71,9 +81,32 @@ jobs:
           VP_GIT_HOOKS: 0
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  dist-tags:
+    needs: npm-publish
+    if: ${{ needs.npm-publish.outputs.published == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Setup workspace
+        uses: $/.github/actions/setup-scripts
+        with:
+          cache: false
+          registry-url: https://registry.npmjs.org
+      - name: Point the tags at the published versions
+        run: vp run release:tags --published "$PUBLISHED"
+        env:
+          PUBLISHED: ${{ needs.npm-publish.outputs.publishedPackages }}
+
   github-release:
     needs: npm-publish
-    if: ${{ needs.npm-publish.outputs.published == 'true' && (github.event.workflow_run.head_branch || github.ref_name) == 'main' }}
+    if: ${{ needs.npm-publish.outputs.published == 'true' }}
     cache-mode: read
     uses: $/.github/workflows/github-release.yml
     with:

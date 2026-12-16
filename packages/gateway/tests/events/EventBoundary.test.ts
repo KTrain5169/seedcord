@@ -1,25 +1,36 @@
 import { Silence, Fault } from '@seedcord/core';
 import { DispatchContext, PublishDefault } from '@seedcord/core/internal';
 import { Logger } from '@seedcord/logger';
+import { HttpStatus } from '@seedcord/utils/internal/http';
 import { DiscordAPIError, RESTJSONErrorCodes } from 'discord.js';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { handleEventFault as boundary } from '#bot/handleEventFault';
 import { TestNotice } from '#tests/utils/TestNotice';
 
+import type { ValidNonInteractionKeys } from '#handlers/interactionTypes';
 import type { Core } from '#interfaces/Core';
 import type { SubscriptionData } from '@seedcord/core';
+import type { ClientEvents } from 'discord.js';
 
 // the dispatcher supplies the per-dispatch context
-function handleEventFault(caught: unknown, eventName: string, handlerName: string, args: unknown, core: Core): void {
-    boundary(caught, { handlerName, args, dispatch: new DispatchContext('event', eventName) }, core);
+function handleEventFault(
+    caught: unknown,
+    name: ValidNonInteractionKeys,
+    handlerName: string,
+    args: unknown[],
+    core: Core
+): void {
+    // safe because these fixtures are empty objects. deriveEventActor only reads fields that a fixture sets
+    const fixture = args as ClientEvents[ValidNonInteractionKeys];
+    boundary(caught, { name, handlerName, args: fixture, dispatch: new DispatchContext('event', name) }, core);
 }
 
 function deadResourceError(): DiscordAPIError {
     return new DiscordAPIError(
         { code: RESTJSONErrorCodes.UnknownMessage, message: 'Unknown Message' },
         RESTJSONErrorCodes.UnknownMessage,
-        404,
+        HttpStatus.NotFound,
         'GET',
         'https://discord.com/api/channels/x/messages/y',
         { body: undefined, files: [] }
@@ -31,7 +42,7 @@ function stringCodedError(): DiscordAPIError {
     return new DiscordAPIError(
         { code: 0, message: 'Unknown command' },
         'SLASH_COMMAND_UNKNOWN',
-        400,
+        HttpStatus.BadRequest,
         'POST',
         'https://discord.com/api/x',
         { body: undefined, files: [] }
@@ -75,7 +86,7 @@ describe('handleEventFault', () => {
         expect(payload.metadata).toMatchObject({ eventName: 'guildMemberRemove', handler: 'Farewell' });
     });
 
-    it('publishes nothing for a Silence', () => {
+    it('skips the publish for a Silence', () => {
         handleEventFault(new Silence('filtered'), 'guildMemberAdd', 'Welcome', [{}], mockCore(publish));
 
         expect(publish).not.toHaveBeenCalled();
@@ -113,19 +124,19 @@ describe('handleEventFault', () => {
         errorLog.mockRestore();
     });
 
-    it('publishes nothing for a non-reporting denial', () => {
+    it('skips the publish for a non-reporting denial', () => {
         handleEventFault(new TestNotice(), 'voiceStateUpdate', 'Tracker', [{}], mockCore(publish));
 
         expect(publish).not.toHaveBeenCalled();
     });
 
-    it('reports a dead-resource api code by default, since ignoreEventApiCodes is empty', () => {
+    it('reports a dead-resource api code by default since ignoreEventApiCodes is empty', () => {
         handleEventFault(deadResourceError(), 'messageReactionAdd', 'ReactionRole', [{}], mockCore(publish));
 
         expect(publish).toHaveBeenCalledWith('unknownException', expect.anything());
     });
 
-    it('swallows an api code listed in ignoreEventApiCodes with no report', () => {
+    it('swallows an api code listed in ignoreEventApiCodes without a report', () => {
         // justified: the fixture implements only the Core surface the event boundary reads.
         const core = {
             bus: { [PublishDefault]: publish },

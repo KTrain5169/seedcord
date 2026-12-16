@@ -1,3 +1,6 @@
+import { MemoryDriver } from '@seedcord/core';
+import { answerRequest, Kv, PluginRegistry, WebhookEventSource, WebhookReceiver } from '@seedcord/core/internal';
+import { HttpStatus } from '@seedcord/utils/internal/http';
 import { describe, expect, it, vi } from 'vite-plus/test';
 
 import { awaitReachable } from '#commands/dev/tunnel/probe';
@@ -12,27 +15,31 @@ function deps(fetch: ProbeDeps['fetch']): ProbeDeps {
 }
 
 describe('awaitReachable', () => {
-    it('returns once an unsigned post is refused', async () => {
-        const fetch = vi.fn<ProbeDeps['fetch']>().mockResolvedValue(new Response(null, { status: 401 }));
+    it('returns once the url answers with a 401', async () => {
+        const fetch = vi
+            .fn<ProbeDeps['fetch']>()
+            .mockResolvedValue(new Response(null, { status: HttpStatus.Unauthorized }));
 
         await expect(awaitReachable(URL_UNDER_TEST, deps(fetch), RUNNING)).resolves.toBe(true);
-        expect(fetch).toHaveBeenCalledOnce();
+        expect(fetch).toHaveBeenCalledExactlyOnceWith(URL_UNDER_TEST, expect.anything());
     });
 
-    it('posts to the url with no signature headers', async () => {
-        const fetch = vi.fn<ProbeDeps['fetch']>().mockResolvedValue(new Response(null, { status: 401 }));
+    it('reaches a gateway bot that only has webhook event handlers', async () => {
+        const kv = new Kv(new MemoryDriver(), (_event, work) => work(), 'seedcord');
+        const receiver = new WebhookReceiver('0'.repeat(64), kv, new WebhookEventSource());
+        const plugins = new PluginRegistry(() => undefined);
+        const fetch = vi.fn<ProbeDeps['fetch']>((url, init) =>
+            answerRequest(new Request(url, init), plugins, { webhookEvents: receiver })
+        );
 
-        await awaitReachable(URL_UNDER_TEST, deps(fetch), RUNNING);
-
-        expect(fetch.mock.calls[0]?.[0]).toBe(URL_UNDER_TEST);
-        expect(fetch.mock.calls[0]?.[1]?.method).toBe('POST');
+        await expect(awaitReachable(URL_UNDER_TEST, deps(fetch), RUNNING)).resolves.toBe(true);
     });
 
     it('keeps polling while the name has not resolved', async () => {
         const fetch = vi
             .fn<ProbeDeps['fetch']>()
             .mockRejectedValueOnce(new Error('ENOTFOUND'))
-            .mockResolvedValueOnce(new Response(null, { status: 401 }));
+            .mockResolvedValueOnce(new Response(null, { status: HttpStatus.Unauthorized }));
 
         await awaitReachable(URL_UNDER_TEST, deps(fetch), RUNNING);
 
@@ -42,8 +49,8 @@ describe('awaitReachable', () => {
     it('keeps polling while the edge answers without reaching the bot', async () => {
         const fetch = vi
             .fn<ProbeDeps['fetch']>()
-            .mockResolvedValueOnce(new Response(null, { status: 502 }))
-            .mockResolvedValueOnce(new Response(null, { status: 401 }));
+            .mockResolvedValueOnce(new Response(null, { status: HttpStatus.BadGateway }))
+            .mockResolvedValueOnce(new Response(null, { status: HttpStatus.Unauthorized }));
 
         await awaitReachable(URL_UNDER_TEST, deps(fetch), RUNNING);
 
@@ -51,7 +58,9 @@ describe('awaitReachable', () => {
     });
 
     it('reports false when nothing answers as this bot', async () => {
-        const fetch = vi.fn<ProbeDeps['fetch']>().mockResolvedValue(new Response(null, { status: 502 }));
+        const fetch = vi
+            .fn<ProbeDeps['fetch']>()
+            .mockResolvedValue(new Response(null, { status: HttpStatus.BadGateway }));
 
         await expect(awaitReachable(URL_UNDER_TEST, deps(fetch), RUNNING)).resolves.toBe(false);
     });
@@ -69,7 +78,9 @@ describe('awaitReachable', () => {
 
     // the raw attempt signal would let a hung request outlive the whole budget
     it('gives each request the timed budget signal', async () => {
-        const fetch = vi.fn<ProbeDeps['fetch']>().mockResolvedValue(new Response(null, { status: 401 }));
+        const fetch = vi
+            .fn<ProbeDeps['fetch']>()
+            .mockResolvedValue(new Response(null, { status: HttpStatus.Unauthorized }));
 
         await awaitReachable(URL_UNDER_TEST, deps(fetch), RUNNING);
 

@@ -27,7 +27,7 @@
 
 Install it in a seedcord bot that has its own ESLint config. A bot on [`@seedcord/eslint-config`](https://www.npmjs.com/package/@seedcord/eslint-config) already has it, through `registerSeedcordPlugin`.
 
-seedcord is pre-1.0, so a minor version can break your lint setup. Each release's changelog says what changed and how to update.
+seedcord finally has a release candidate! The framework is very stable now, though you may need to change your lint setup if we find things that need small breaking fixes. The changelog will have everything you need to safely update your lint setup.
 
 ## Installation
 
@@ -81,3 +81,7 @@ Every rule runs at `error` in the preset.
 | [use-paint-in-logs](docs/rules/use-paint-in-logs.md) | chalk inside a logger call |
 
 <!-- prettier-ignore-end -->
+
+---
+
+<p align="center"><sub>Built by <a href="https://github.com/materwelonDhruv">@materwelonDhruv</a></sub></p>

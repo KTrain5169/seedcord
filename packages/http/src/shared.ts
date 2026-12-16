@@ -3,7 +3,7 @@ import './subscriptions';
 
 // both entries export this module, each with its own Seedcord beside it
 
-export type { EngineContext } from './requestScope';
+export type { EngineContext } from '#interfaces/EngineContext';
 
 export { Plugin } from './Plugin';
 export type { HttpPluginOptions, PluginLifecycleSpec, PluginOptions } from './Plugin';
@@ -19,9 +19,21 @@ export type { SelectedMentionables } from '#inputs/ModalFields';
 export { Emojis } from '#src/emojis/EmojiInjector';
 export type { InjectedEmojiMap } from '#src/emojis/EmojiInjector';
 
-export type { API } from '@discordjs/core/http-only';
 export * from '@seedcord/core';
-export { FolderExports, type AttachedPlugin, type Generated, type PluginTypes } from '@seedcord/core/plugin';
+export {
+    FolderExports,
+    type AttachedPlugin,
+    type DispatchEvent,
+    type Generated,
+    type KvEvent,
+    type PluginTypes,
+    type RequestEvent,
+    type RequestResponse,
+    type RestEvent,
+    type RestResponse,
+    type WorkAttributes,
+    type WorkEvent
+} from '@seedcord/core/plugin';
 export * from '@seedcord/errors';
 export * from '@seedcord/event-emitter';
 export * from '@seedcord/logger';
@@ -29,8 +41,6 @@ export type * from '@seedcord/types';
 export * from '@seedcord/utils';
 
 export * from './handlers';
-// export RepliableHandler explicitly to resolve to the http subclass because two `export *` both re-export it
-export { RepliableHandler } from '#handlers/RepliableHandler';
 
 export { ReplySender } from '#reply/ReplySender';
 export type { InteractionRef, SentMessage } from '#reply/ReplySender';
@@ -40,7 +50,8 @@ export { Subscriber, WebhookLog } from '#subscribers/index';
 
 export * from '#src/pagination/index';
 
-export { Gated } from '#src/gates/Gated';
-export type { InteractionGateContext } from '#src/gates/Gate';
+export type { WebhookEventGateContext, InteractionGateContext } from '#src/gates/Gate';
+export { RegisterEvent } from '#src/decorators/RegisterEvent';
+export { RegisterEventMiddleware } from '#src/decorators/RegisterEventMiddleware';
 
 export { version } from './version';

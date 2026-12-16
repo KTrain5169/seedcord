@@ -2,6 +2,7 @@ import { mkdir, mkdtempDisposable, readdir, readFile, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { satisfies } from 'verkit';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 
 import { PackageManager } from '#cli/PackageManager';
@@ -59,25 +60,26 @@ const HTTP: ScaffoldAnswers = {
 
 const EDGE: ScaffoldAnswers = { ...HTTP, runtime: 'edge' };
 
-const SEEDCORD_CLI = resolve(import.meta.dirname, '../../../seedcord');
+const REPO_ROOT = resolve(import.meta.dirname, '../../../..');
 
-async function seedcordTestedVersion(name: string): Promise<string> {
-    const manifest = await readFile(join(SEEDCORD_CLI, 'node_modules', name, 'package.json'), 'utf8');
-    // justified: a package manifest has its version
-    return (JSON.parse(manifest) as { version: string }).version;
-}
+// pnpm swaps a catalog: range for the real one only when it publishes
+async function peerRange(owner: string, name: string): Promise<string> {
+    const manifest = await readFile(join(REPO_ROOT, owner, 'package.json'), 'utf8');
+    // justified: every owner in the table declares peerDependencies
+    const range = (JSON.parse(manifest) as { peerDependencies: Record<string, string> }).peerDependencies[name];
+    if (range === undefined) throw new Error(`${owner} doesn't take ${name} as a peer`);
+    if (!range.startsWith('catalog:')) return range;
 
-// pnpm swaps catalog:peer for the real range only when it publishes
-async function seedcordPeerRange(name: string): Promise<string> {
-    const workspace = await readFile(join(SEEDCORD_CLI, '../../pnpm-workspace.yaml'), 'utf8');
+    const catalogName = range.slice('catalog:'.length);
+    const workspace = await readFile(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8');
     const lines = workspace.split('\n');
-    const catalog = lines.slice(lines.indexOf('  peer:') + 1);
+    const catalog = lines.slice(lines.indexOf(`  ${catalogName}:`) + 1);
     const entries = catalog.slice(
         0,
         catalog.findIndex((line) => !line.startsWith('    '))
     );
     const entry = entries.find((line) => line.trim().replaceAll("'", '').startsWith(`${name}: `));
-    if (entry === undefined) throw new Error(`${name} is missing from the peer catalog`);
+    if (entry === undefined) throw new Error(`${name} is missing from the ${catalogName} catalog`);
     return entry.split(': ')[1] ?? '';
 }
 
@@ -200,7 +202,6 @@ describe('scaffold', () => {
 
         const { runtime, dev } = installs(calls);
         expect(runtime).toContain('@seedcord/gateway');
-        expect(runtime).toContain('discord.js');
         expect(dev).toContain('@types/node');
     });
 
@@ -242,26 +243,24 @@ describe('scaffold', () => {
         }
     });
 
-    it.each(['cf', '@cloudflare/vite-plugin'])(
-        'installs the %s version that seedcord tests its edge build on',
-        async (name) => {
-            const target = await scratchTarget();
-            const { runner, calls } = recorder();
-
-            await scaffold({ ...baseInput(target), answers: EDGE }, runner);
-
-            const pinned = installs(calls).dev.find((arg) => arg.startsWith(`${name}@`));
-            expect(pinned).toBe(`${name}@${await seedcordTestedVersion(name)}`);
-        }
-    );
-
-    it.each([GATEWAY, HTTP, EDGE])('installs vite at the range seedcord takes as a peer', async (answers) => {
+    it.each([
+        ['discord.js', 'packages/gateway', GATEWAY],
+        ['@discordjs/builders', 'cli/seedcord', GATEWAY],
+        ['envapt', 'cli/seedcord', HTTP],
+        ['vite', 'cli/seedcord', HTTP],
+        ['@cloudflare/vite-plugin', 'cli/seedcord', EDGE],
+        ['eslint', 'tooling/eslint-config', HTTP]
+    ] as const)('installs %s at a major that the peer range in %s allows', async (name, owner, answers) => {
         const target = await scratchTarget();
         const { runner, calls } = recorder();
 
         await scaffold({ ...baseInput(target), answers }, runner);
 
-        expect(installs(calls).dev).toContain(`vite@${await seedcordPeerRange('vite')}`);
+        const { runtime, dev } = installs(calls);
+        const spec = [...runtime, ...dev].find((arg) => arg.startsWith(`${name}@`)) ?? '';
+        const major = spec.slice(name.length + 1);
+        // the newest release of that major is what a bare major spec installs
+        expect(satisfies(`${major}.${Number.MAX_SAFE_INTEGER}.0`, await peerRange(owner, name)), spec).toBe(true);
     });
 
     it('pins typescript to the last major typescript-eslint supports', async () => {
@@ -285,9 +284,9 @@ describe('scaffold', () => {
         expect(runtime).toContain('discord-api-types');
     });
 
-    it('installs the next releases when the scaffolder is a prerelease', async () => {
-        // version.ts reads the version once, when it loads
-        vi.stubEnv('PACKAGE_VERSION', '0.6.0-next.0');
+    it.each(['0.6.0-next.0', '1.0.0-rc.0'])('installs the next releases when the scaffolder is %s', async (version) => {
+        // version.ts reads the version once when it loads
+        vi.stubEnv('PACKAGE_VERSION', version);
         vi.resetModules();
         const { scaffold: prereleaseScaffold } = await import('#scaffold/scaffold');
         const target = await scratchTarget();
@@ -366,7 +365,7 @@ describe('scaffold', () => {
         await expect(readdir(target)).resolves.toContain('package.json');
     });
 
-    it('skips format and codegen, then continues to git and the summary, when the install fails', async () => {
+    it('skips format and codegen, then continues to git and the summary when the install fails', async () => {
         const target = await scratchTarget();
         const { runner, calls } = recorder('-D');
         const { steps, seen } = stepRecorder();
@@ -375,6 +374,7 @@ describe('scaffold', () => {
 
         expect(result.pending.map((add) => add.args[0])).toEqual(['add', 'add']);
         expect(result.failed).toBe(true);
+        expect(result.failures).toEqual([new Error('-D blew up')]);
         expect(seen).toContain('failed: deps');
         expect(result.notices.join('\n')).not.toContain('-D blew up');
         expect(calls.map((call) => call.command)).toContain('git');
@@ -384,7 +384,7 @@ describe('scaffold', () => {
         expect(spoken.some((args) => args.includes('codegen'))).toBe(false);
     });
 
-    it('carries on through format and codegen when the install only reports a skipped build', async () => {
+    it('continues through format and codegen when the install only reports a skipped build', async () => {
         const target = await scratchTarget();
         const { runner, calls } = recorder(undefined, '-D');
 
@@ -467,7 +467,7 @@ describe('scaffold cleanup', () => {
         await expect(readdir(target)).resolves.toContain('package.json');
     });
 
-    it('removes the directory it created and reports nothing created when writing fails', async () => {
+    it('removes the directory it created and reports created false when writing fails', async () => {
         const target = await scratchTarget();
         const { runner } = recorder();
         const { steps, seen } = stepRecorder();
@@ -477,19 +477,19 @@ describe('scaffold cleanup', () => {
             runner
         );
 
-        expect(result).toEqual({ created: false });
+        expect(result).toMatchObject({ created: false, failures: [expect.any(Error)] });
         expect(seen).toContain('failed: files');
         await expect(readdir(target)).rejects.toThrow();
     });
 
-    it('leaves a pre-existing empty directory standing when writing fails', async () => {
+    it("doesn't remove a pre-existing empty directory when writing fails", async () => {
         const target = await scratchTarget();
         await mkdir(target, { recursive: true });
         const { runner } = recorder();
 
         await expect(
             scaffold({ ...baseInput(target), templatesRoot: join(target, 'missing-templates') }, runner)
-        ).resolves.toEqual({ created: false });
+        ).resolves.toMatchObject({ created: false });
         // claimTarget only accepts an empty target
         await expect(readdir(target)).resolves.toEqual([]);
     });

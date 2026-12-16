@@ -70,7 +70,7 @@ describe('a package with more than one public entry point', () => {
         ]);
     });
 
-    it('extracts the workerd build to its own model and leaves the root model alone', () => {
+    it('extracts the workerd build to its own model and keeps the root model separate', () => {
         const workerd = mock.entries.find((entry) => entry.condition === 'workerd')!;
         const root = mock.entries.find((entry) => entry.subpath === '.' && !entry.condition)!;
 
@@ -111,7 +111,7 @@ describe('a package with more than one public entry point', () => {
         expect(names).toContain('mock-docs.deep-entry.api.json');
     });
 
-    it('skips a top-level and a nested internal subpath', () => {
+    it('skips every internal subpath and the subpaths under one', () => {
         expect(mock.entries.some((entry) => entry.subpath.includes('internal'))).toBe(false);
     });
 

@@ -24,6 +24,11 @@ export function capabilitiesOf(answers: ScaffoldAnswers): string[] {
     return answers.transport === 'gateway' ? answers.capabilities : [];
 }
 
+// a gateway bot always runs on a server
+export function runtimeOf(answers: ScaffoldAnswers): Answers['runtime'] {
+    return answers.transport === 'http' ? answers.runtime : 'server';
+}
+
 // capabilities that require receiving messageCreate events
 const MESSAGE_CAPABILITIES = new Set(['guild-messages', 'message-text', 'direct-messages']);
 
@@ -37,7 +42,7 @@ export interface TemplateContext extends TransportVariables {
     botColor: string;
     developerUsername: string;
     cliOnBun: boolean;
-    pm: { run: string; exec: string; isPnpm: boolean };
+    pm: { run: string; flagSeparator: string; exec: string; isPnpm: boolean };
     engines: { node: string; bun: string };
 }
 
@@ -71,10 +76,7 @@ export function buildContext(
     answers: ScaffoldAnswers,
     extras: { developerUsername: string; manager: PackageManager }
 ): TemplateContext {
-    const transportValues = transportVariables(
-        `@seedcord/${answers.transport}`,
-        answers.transport === 'http' ? answers.runtime : 'server'
-    );
+    const transportValues = transportVariables(`@seedcord/${answers.transport}`, runtimeOf(answers));
     const { isGateway, isEdge } = transportValues;
     const capabilities = capabilitiesOf(answers);
 
@@ -92,6 +94,7 @@ export function buildContext(
         cliOnBun: extras.manager.name === 'bun' && !isEdge,
         pm: {
             run: extras.manager.runPrefix(),
+            flagSeparator: extras.manager.flagSeparator(),
             exec: extras.manager.execPrefix(),
             isPnpm: extras.manager.name === 'pnpm'
         },

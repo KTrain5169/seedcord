@@ -1,5 +1,25 @@
 # @seedcord/eslint-plugin
 
+## 0.5.3
+
+### 🩹 Patch
+
+- Updated the license year to 2027 and added credits to the README. ([`4a1637a`](https://github.com/seedcord/seedcord/commit/4a1637a132fa7559cb0582437af284e60dfabf7b))
+
+#### 📦 Seedcord packages
+
+- `eslint-plugin-discordjs` 0.2.2 → 0.2.3
+
+## 0.5.2
+
+### 🩹 Patch
+
+- Reworded error messages, CLI output, and TSDoc in plainer English. ([#449](https://github.com/seedcord/seedcord/pull/449))
+
+#### 📦 Seedcord packages
+
+- `eslint-plugin-discordjs` 0.2.2-next.0 → 0.2.2
+
 ## 0.5.1
 
 ### 🩹 Patch

@@ -1,5 +1,62 @@
 # @seedcord/mock-http
 
+## 0.0.22-rc.0
+
+### 🩹 Patch
+
+#### 📦 Seedcord packages
+
+- `@seedcord/http` 0.25.1 → 1.0.0-rc.0
+- `@seedcord/plugin-oauth` 0.3.0 → 0.3.1-rc.0
+- `@seedcord/plugin-otel` 0.0.1 → 0.1.0-rc.0
+- `@seedcord/plugin-i18n` 0.1.2 → 0.1.3-rc.0
+- `@seedcord/plugin-kysely` 0.10.0 → 0.10.1-rc.0
+- `@seedcord/plugin-linked-roles` 0.2.1 → 0.2.2-rc.0
+
+## 0.0.21
+
+### 🩹 Patch
+
+#### 📦 Seedcord packages
+
+- `@seedcord/http` 0.14.1 → 0.15.0
+- `@seedcord/plugin-i18n` 0.1.1 → 0.1.2
+- `@seedcord/plugin-kysely` 0.9.1 → 0.10.0
+- `@seedcord/plugin-linked-roles` 0.2.0 → 0.2.1
+- `@seedcord/plugin-oauth` 0.2.1 → 0.3.0
+
+## 0.0.20
+
+### 🩹 Patch
+
+#### 📦 Seedcord packages
+
+- `@seedcord/plugin-linked-roles` 0.1.0 → 0.2.0
+- `@seedcord/http` 0.14.0 → 0.14.1
+- `@seedcord/plugin-i18n` 0.1.0 → 0.1.1
+- `@seedcord/plugin-kysely` 0.9.0 → 0.9.1
+- `@seedcord/plugin-oauth` 0.2.0 → 0.2.1
+
+## 0.0.19
+
+### 🩹 Patch
+
+#### 📦 Seedcord packages
+
+- `@seedcord/plugin-oauth` 0.1.0 → 0.2.0
+- `@seedcord/plugin-linked-roles` 0.0.1 → 0.1.0
+
+## 0.0.18
+
+### 🩹 Patch
+
+#### 📦 Seedcord packages
+
+- `@seedcord/http` 0.14.0-next.1 → 0.14.0
+- `@seedcord/plugin-kysely` 0.9.0-next.1 → 0.9.0
+- `@seedcord/plugin-i18n` 0.1.0-next.0 → 0.1.0
+- `@seedcord/plugin-oauth` 0.1.0-next.0 → 0.1.0
+
 ## 0.0.17
 
 ### 🩹 Patch

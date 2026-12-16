@@ -1,28 +1,27 @@
-import { EventEmitter } from 'node:events';
 import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { stripVTControlCharacters } from 'node:util';
 
 import { REST } from '@discordjs/rest';
+import { StateFolder } from '@seedcord/cli-prompts';
 import { BuilderComponent, RegisterCommand } from '@seedcord/core';
+import { TypedEventEmitter } from '@seedcord/event-emitter';
 import { HOST_CONTRACT, HostContract, HostPlugins, SeedcordBrand } from '@seedcord/types/internal';
 import { ApplicationCommandType, Routes } from 'discord-api-types/v10';
 import { onTestFinished, vi } from 'vite-plus/test';
 
 import { Project } from '#core/project/Project';
 import { realPath } from '#core/project/realPath';
-import { StateFolder } from '#core/state/StateFolder';
 import { emptyModuleGraph } from '#tests/emptyModuleGraph';
 import { loadedConfig } from '#tests/loadedConfig';
 import { resolvedConfigOf } from '#tests/resolvedConfigOf';
 import { silentLogger } from '#tests/silentLogger';
 
 import type { RemoveDeps } from '#commands/commands/remove/RemoveRunner';
-import type { DiscordRest } from '#commands/commands/runnerDeps';
 import type { ProjectOpener } from '#core/config/openProjectWithSteps';
+import type { DiscordRest } from '#core/discord/runnerDeps';
 import type { ModuleLoader } from '#core/modules/ModuleLoader';
-import type { Terminal } from '#core/output/terminal';
+import type { RestEvents } from '@discordjs/rest';
 import type { CommandBody } from '@seedcord/core/internal';
 import type { SeedcordInstance } from '@seedcord/types/internal';
 import type { APIApplicationCommand } from 'discord-api-types/v10';
@@ -49,14 +48,15 @@ type CommandClass = new () => BuilderComponent<'command'>;
 
 interface BotOptions {
     commands?: CommandClass[];
-    commandsPath?: string | null;
+    commandsFolder?: boolean;
+    contributed?: CommandClass[];
     guilds?: string[];
     edge?: boolean;
     rest?: REST;
 }
 
 // a test that reuses a project reuses its last deploy
-export type FakeProject = ProjectOpener & { readonly state: StateFolder };
+export type FakeProject = ProjectOpener & { readonly state: StateFolder; readonly dir: string };
 
 interface FakeDiscord {
     rest: REST;
@@ -83,7 +83,8 @@ function deployedFrom(command: CommandBody): APIApplicationCommand {
 
 export async function fakeProject({
     commands = [Ping, Config],
-    commandsPath = './commands',
+    commandsFolder = true,
+    contributed = [],
     guilds = [],
     edge = false,
     rest = new REST()
@@ -105,9 +106,12 @@ export async function fakeProject({
         default: {
             [SeedcordBrand]: true,
             [HostContract]: HOST_CONTRACT,
-            [HostPlugins]: { prepareCommands: () => Promise.resolve() },
+            [HostPlugins]: {
+                prepareCommands: () => Promise.resolve(),
+                contributions: [{ key: 'extras', classes: contributed }]
+            },
             rest,
-            config: { bot: { commands: { path: commandsPath, guilds } } }
+            config: { bot: { commands: { ...(commandsFolder && { path: './commands' }), guilds } } }
         }
     });
 
@@ -121,14 +125,20 @@ export async function fakeProject({
                   viteRoot: root,
                   port: 0
               }
-            : { kind: 'server', start: realPath(resolve(root, 'index.ts')), outDir: realPath(resolve(root, 'dist')) },
+            : {
+                  kind: 'server',
+                  start: realPath(resolve(root, 'index.ts')),
+                  outDir: realPath(resolve(root, 'dist')),
+                  preload: []
+              },
         idleAnimation: false,
         tunnel: { mode: 'off' }
     });
     return {
         readConfig: () => Promise.resolve(loadedConfig(config)),
         openProject: (loaded) => Promise.resolve(new Project(loaded.config, loaded.files, moduleLoader(byPath))),
-        state: new StateFolder(root, silentLogger)
+        state: StateFolder.inProject(root, silentLogger),
+        dir: root
     };
 }
 
@@ -172,7 +182,7 @@ export function fakeDiscord(onDiscord: Record<string, unknown> = {}): FakeDiscor
         [Routes.userGuilds()]: [],
         ...onDiscord
     };
-    const rest = Object.assign(new EventEmitter(), {
+    const rest = Object.assign(new TypedEventEmitter<RestEvents>(), {
         get: vi.fn((route: string, options?: { query?: URLSearchParams }) => {
             gets.push(route);
             const answer = answers[route];
@@ -207,18 +217,4 @@ export function botGuilds(count: number): Record<string, unknown> {
     };
     const commandRoutes = guilds.map(({ id }): [string, unknown] => [Routes.applicationGuildCommands(APP_ID, id), []]);
     return { [Routes.userGuilds()]: page, ...Object.fromEntries(commandRoutes) };
-}
-
-// a piped terminal, read back without colors and with plain spaces
-export function pipedTerminal(): Terminal & { text: () => string } {
-    let written = '';
-    return {
-        isTTY: false,
-        columns: 0,
-        write: (chunk: string | Uint8Array) => {
-            written += String(chunk);
-            return true;
-        },
-        text: () => stripVTControlCharacters(written).replaceAll(' ', ' ')
-    };
 }

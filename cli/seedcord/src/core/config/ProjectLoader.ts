@@ -1,10 +1,14 @@
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 
-import { setCliFiles } from '@seedcord/utils/internal';
+import { DEFAULT_SERVER_PORT } from '@seedcord/core/internal';
+import { SeedcordErrorCode } from '@seedcord/errors';
+import { SeedcordTypeError } from '@seedcord/errors/internal';
+import { CLIENT_FOLDER, isInside, setCliFiles } from '@seedcord/utils/internal';
 
 import { Project } from '#core/project/Project';
 import { ProjectFiles } from '#core/project/ProjectFiles';
 import { realPath } from '#core/project/realPath';
+import { CliUsage, projectFacts } from '#core/usage/CliUsage';
 import { resolveDefaultExport } from '#utils/resolveDefaultExport';
 
 import { assertNoHashPaths } from './assertNoHashPaths';
@@ -22,6 +26,7 @@ import type { DefaultMode, ShellMode } from '#src/core/ShellMode';
 import type { CheckedConfig } from './ConfigValidator';
 import type { BuildTarget } from './detectTarget';
 import type {
+    PreloadEntry,
     ResolvedSeedcordBuildConfig,
     ResolvedSeedcordConfig,
     ResolvedTarget,
@@ -30,10 +35,8 @@ import type {
     SeedcordBuildConfig,
     SeedcordHmrConfig
 } from './schema';
+import type { SeedcordErrorArguments } from '@seedcord/errors/internal';
 import type { Promisable } from 'type-fest';
-
-// the node http Seedcord's default port
-const EDGE_DEV_PORT = 3000;
 
 // runs before any plugin in vitePlugins starts
 export type ProjectCheck = (project: Project) => Promisable<void>;
@@ -55,6 +58,27 @@ function realPathUnder(base: string, path: string): RealPath {
     return realPath(resolve(base, path));
 }
 
+function preloadEntry(root: string, entry: string): PreloadEntry {
+    return entry.startsWith('.') || isAbsolute(entry)
+        ? { kind: 'file', specifier: realPathUnder(root, entry) }
+        : { kind: 'package', specifier: entry };
+}
+
+type ClientDirProblem = SeedcordErrorArguments<SeedcordErrorCode.CliClientDirUnusable>[1];
+
+function clientDirProblem(configDir: string, root: string, folder: string): ClientDirProblem | undefined {
+    if (folder === configDir) return 'configFolder';
+    if (!isInside(configDir, folder)) return 'outside';
+    return isInside(folder, root) ? 'holdsRoot' : undefined;
+}
+
+function clientDirUnder(configDir: string, root: string, dir = CLIENT_FOLDER): RealPath {
+    const folder = realPathUnder(configDir, dir);
+    const problem = clientDirProblem(configDir, root, folder);
+    if (problem) throw new SeedcordTypeError(SeedcordErrorCode.CliClientDirUnusable, [folder, problem]);
+    return folder;
+}
+
 export class ProjectLoader {
     constructor(
         private readonly openModules: OpenModules,
@@ -70,6 +94,8 @@ export class ProjectLoader {
         await using stack = new AsyncDisposableStack();
         const configModules = stack.use(await this.openModules(configDir, target, mode, 'config'));
         const config = await this.resolveConfig(configModules, configPath, target, mode);
+        // keep this above the checks. Otherwise a project with telemetry: false sends when one of them throws
+        CliUsage.describeProject(projectFacts(configDir, target), config.telemetry);
         const project = new Project(config, new ProjectFiles(config), configModules);
         assertPathsBundled(project);
         await check?.(project);
@@ -104,12 +130,13 @@ export class ProjectLoader {
         const raw: unknown = await Promise.resolve(resolveDefaultExport(loadedModule));
         const checked = new ConfigValidator(target).validate(raw);
         const { config } = checked;
+        const { tunnel, idleAnimation = true, hmr } = config.dev ?? {};
 
         const configDir = dirname(configPath);
         const root = realPathUnder(configDir, config.root ?? '.');
         const instance = realPathUnder(root, config.instance);
         const build = this.resolveBuildOptions(configDir, config.build);
-        const typecheck = resolveTypecheck(config.hmr?.typecheck, root);
+        const typecheck = resolveTypecheck(hmr?.typecheck, root);
 
         return {
             instance,
@@ -119,29 +146,33 @@ export class ProjectLoader {
             target: this.resolveTarget(root, configDir, checked),
             build,
             typecheck,
-            idleAnimation: config.idleAnimation ?? true,
+            idleAnimation,
             viteMode: mode,
-            tunnel: resolveTunnel(config.tunnel),
-            hmr: config.hmr,
+            telemetry: config.telemetry ?? true,
+            tunnel: resolveTunnel(tunnel),
+            hmr,
             vitePlugins: new VitePlugins(config.vitePlugins, configPath),
             make: {
                 templates: realPathUnder(configDir, config.make?.templates ?? 'templates'),
                 helpers: config.make?.helpers ?? {}
-            }
+            },
+            emojis: { dir: realPathUnder(configDir, config.emojis?.dir ?? 'emojis') },
+            client: { dir: clientDirUnder(configDir, root, config.client?.dir) }
         } satisfies ResolvedSeedcordConfig;
     }
 
     private resolveTarget(root: string, configDir: string, checked: CheckedConfig): ResolvedTarget {
-        if (isEdgeConfig(checked)) return { ...checked.target, port: checked.config.port ?? EDGE_DEV_PORT };
+        if (isEdgeConfig(checked)) return { ...checked.target, port: checked.config.dev?.port ?? DEFAULT_SERVER_PORT };
 
         const {
             target,
-            config: { build }
+            config: { build, preload = [] }
         } = checked;
         return {
             ...target,
             start: build?.start === undefined ? undefined : realPathUnder(root, build.start),
-            outDir: realPathUnder(configDir, build?.outDir ?? 'dist')
+            outDir: realPathUnder(configDir, build?.outDir ?? 'dist'),
+            preload: preload.map((entry) => preloadEntry(root, entry))
         };
     }
 

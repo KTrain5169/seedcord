@@ -1,6 +1,6 @@
 ---
 name: tdd
-description: Test-driven development with red-green-refactor loop. Use when user wants to build features or fix bugs using TDD, mentions "red-green-refactor", wants integration tests, or asks for test-first development.
+description: Test-driven development with red-green-refactor loop. Use to build features or fix bugs with TDD. Also use when the user mentions "red-green-refactor", asks for integration tests, or asks for test-first development.
 ---
 
 # Test-Driven Development
@@ -39,7 +39,7 @@ RIGHT (vertical):
   RED then GREEN: test3 then impl3
 ```
 
-## Where tests live in this repo
+## Where to put tests in this repo
 
 Tests go in `<package>/tests/`, mirroring `src/`. Never `src/**/*.test.ts`. A test for `packages/core/src/rateLimiter/KvRateLimiter.ts` is `packages/core/tests/rateLimiter/kv-rate-limiter.test.ts`.
 
@@ -47,7 +47,7 @@ Vitest is the runner. `vp -C <pkg> run test:watch` watches and reruns on change,
 
 ```sh
 vp -C <pkg> run test:watch       # during the loop
-vp run check --filter=<pkg>      # lint:fix, tc and test, once the slice is done
+vp run check --filter=<pkg>      # vp fmt, then lint:fix, tc and test, once the slice is done
 ```
 
 Tests import through the package's `#src/*` alias and may use a pragmatic fixture cast (`as unknown as T`) with a one-line justification comment. No `as any` in tests. The ESLint rule rewrites `any` to `unknown`, which surfaces a real type error if the cast was wrong.
@@ -62,7 +62,7 @@ A refactor works the same way. Pin the current behavior with passing tests, then
 
 ## Fold new tests into the ones that exist
 
-Read the tests in the file before adding yours. When an existing test sets up the same scenario, add your assertions to it. When two of your tests check the same shared code, keep one, plus only what it takes to show that each caller passes its data through. When several tests repeat the same setup, move it into one helper that they all call.
+Read the tests in the file before adding yours. Add your assertions to the existing test for the same scenario. When two of your tests check the same shared code, keep one. Add only what shows that each caller passes its data through. If several tests repeat the same setup, move it into one shared helper.
 
 ## Workflow
 
@@ -113,7 +113,7 @@ Rules:
 Once the tests pass, look for [refactor candidates](refactoring.md):
 
 - [ ] Extract duplication.
-- [ ] Deepen modules, move complexity behind a simple interface.
+- [ ] Deepen modules, move complexity behind a small interface.
 - [ ] Apply SOLID where it fits, no premature abstraction.
 - [ ] Note what the new code reveals about existing code.
 - [ ] Rerun tests after each refactor step.

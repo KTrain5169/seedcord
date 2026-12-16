@@ -1,8 +1,20 @@
 # @seedcord/tsconfig
 
+## 3.0.2
+
+### 🩹 Patch
+
+- Updated the license year to 2027 and added credits to the README. ([`4a1637a`](https://github.com/seedcord/seedcord/commit/4a1637a132fa7559cb0582437af284e60dfabf7b))
+
+## 3.0.1
+
+### 🩹 Patch
+
+- Fixed the base config's `exclude`, which pointed at the folder this package is installed in. It now skips `node_modules`, `dist`, `coverage` and `tests/temp` in your own project. ([`930c4a1`](https://github.com/seedcord/seedcord/commit/930c4a14c25dd82cdeea0b4b01b486b505c53a91))
+
 ## 3.0.0
 
-### 💥 Breaking
+### 💥 Major (breaking)
 
 - Requires Node 24.22.1+ on 24.x or Node 26.12.1+ for the October 2026 security fixes. ([`cc7930b`](https://github.com/seedcord/seedcord/commit/cc7930b810b17be66cff49c6cd793b199ef752a3))
 
@@ -50,7 +62,7 @@
 
 ## 2.0.0
 
-### 💥 Breaking
+### 💥 Major (breaking)
 
 - strip compiler options that became defaults or no-ops in ts 6.0. `esModuleInterop` is no longer set (was explicit `false` in `1.1.2`); consumers on ts 6.0+ now inherit the default of `true`. set `"esModuleInterop": false` in your own tsconfig if you depend on the older import semantics. also drops `allowSyntheticDefaultImports`, all 8 emit-related flags (no-op under `noEmit: true`), 3 redundant-default flags (`noPropertyAccessFromIndexSignature`, `allowArbitraryExtensions`, `allowImportingTsExtensions`), and the redundant `Decorators` + `Decorators.Legacy` lib entries (transitively included via `ESNext` per ts pr #63408). framework decorator code (`@Command`, `@RegisterEffect`, `@Envapt`) verified clean. ([`a34366b`](https://github.com/seedcord/seedcord/commit/a34366b))
 

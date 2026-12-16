@@ -70,7 +70,7 @@ describe('ReleaseNotes', () => {
         ).toBe(true);
     });
 
-    it('leaves the links off when no release came before', () => {
+    it('skips the links for the first release', () => {
         expect(notes()).not.toContain('See what changed');
     });
 
@@ -306,7 +306,7 @@ describe('ReleaseNotes', () => {
         expect(headings).toEqual(expected.map((name) => `### \`${name}\``));
     });
 
-    it('files a patch that fixes nothing under changed', () => {
+    it('files a patch that is not a fix under changed', () => {
         const reworded = {
             name: '@seedcord/logger',
             version: '0.4.4',
@@ -324,7 +324,7 @@ describe('ReleaseNotes', () => {
         expect(body).toContain('**🔧 Changed**\n\n- Reworded the README.');
     });
 
-    it('throws on a package in a folder with no section heading', () => {
+    it('throws on a package in a folder without a section heading', () => {
         const unknown = {
             name: '@seedcord/vite-config',
             version: '0.2.1',
@@ -343,7 +343,7 @@ describe('ReleaseNotes', () => {
         ).toThrow(/configs/);
     });
 
-    it('labels a 1.0.0 entry as stable', () => {
+    it('labels a 1.0.0 entry as stable and lists it above the breaking changes', () => {
         const embed = {
             name: 'discord-component-embed',
             version: '1.0.0',
@@ -353,6 +353,10 @@ describe('ReleaseNotes', () => {
                 '# discord-component-embed',
                 '',
                 '## 1.0.0',
+                '',
+                '### 💥 Major (breaking)',
+                '',
+                '- Dropped the `legacy` preset.',
                 '',
                 '### 🎉 Stable',
                 '',
@@ -368,8 +372,9 @@ describe('ReleaseNotes', () => {
             entries: new ReleaseEntries([embed])
         }).body();
 
-        expect(body).toContain('**🎉 Stable**\n\n- Now stable at 1.0.0.');
-        expect(body).not.toContain('Breaking');
+        expect(body).toContain(
+            '**🎉 Stable**\n\n- Now stable at 1.0.0.\n\n**💥 Breaking**\n\n- Dropped the `legacy` preset.'
+        );
     });
 
     it('lists a change made in more than one package once, under the packages it touched', () => {
@@ -469,7 +474,7 @@ describe('ReleaseNotes', () => {
         );
     });
 
-    it('turns a commit link that carries a short sha into the bare sha', () => {
+    it('turns a commit link that has a short sha into the bare sha', () => {
         const linked = {
             name: '@seedcord/utils',
             version: '0.8.12',

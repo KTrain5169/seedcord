@@ -3,17 +3,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
+import { StateFolder } from '@seedcord/cli-prompts';
 import { SeedcordErrorCode } from '@seedcord/errors';
 import { HostShutdown, HostStartup } from '@seedcord/types/internal';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from 'vite-plus/test';
 
 import { DevRunner } from '#commands/dev/DevRunner';
 import { runPlain } from '#commands/dev/runPlain';
-import { ServerDevRuntime } from '#commands/dev/runtime/ServerDevRuntime';
+import { devRuntimeFor } from '#commands/dev/runtime/devRuntimeFor';
 import { ProjectLoader } from '#core/config/ProjectLoader';
 import { openModuleLoader } from '#core/modules/openModuleLoader';
 import { DevLock } from '#core/state/DevLock';
-import { StateFolder } from '#core/state/StateFolder';
 import { ShellMode } from '#src/core/ShellMode';
 import { bindEnv } from '#tests/bindEnv';
 import { APP_ID, FAKE_TOKEN } from '#tests/commands/build/smoke';
@@ -36,7 +36,7 @@ const readyBot = fakeBot();
 
 const devConfig = devConfigFor(process.cwd(), 'bot.ts');
 
-const STATE = new StateFolder(devConfig.root, silentLogger);
+const STATE = StateFolder.inProject(devConfig.root, silentLogger);
 
 function loadedDevConfig(): ReturnType<typeof loadedConfig> {
     return loadedConfig(devConfig);
@@ -89,7 +89,6 @@ function settled(): Promise<void> {
     return new Promise((resolve) => setImmediate(resolve));
 }
 
-// resolves after the startup write, while the run loop keeps running until the test ends
 async function startedRunner(codegen: FakeCodegen, codegenLogger: ILogger = silentLogger): Promise<DevRunner> {
     const runner = makeRunner({ codegen, codegenLogger });
     const running = runner.run();
@@ -107,9 +106,11 @@ describe('DevRunner quit', () => {
         vi.useRealTimers();
     });
 
-    it('tears the tunnel down', async () => {
+    it('tears the tunnel down once, even when a store listener quits again during it', async () => {
         const stop = vi.fn().mockResolvedValue(undefined);
-        const runner = makeRunner({ tunnel: fakeTunnel({ stop }) });
+        const store = new DevStore();
+        const runner = makeRunner({ store, tunnel: fakeTunnel({ stop }) });
+        store.on('change', () => void runner.quit());
 
         await runner.quit();
 
@@ -423,7 +424,7 @@ describe('DevRunner run', () => {
             readConfig: vi.fn(() => Promise.resolve(loadedConfig(devConfigFor(process.cwd(), 'bot.ts'))))
         };
         const store = new DevStore();
-        const runner = makeRunner({ projectLoader, store, runtime: () => new ServerDevRuntime() });
+        const runner = makeRunner({ projectLoader, store, runtime: devRuntimeFor });
 
         const running = runner.run();
         const error = await untilError(store);
@@ -452,7 +453,7 @@ describe('DevRunner run', () => {
         const runner = makeRunner({
             projectLoader: { readConfig: () => loader.readConfig(temp.path) },
             store,
-            runtime: () => new ServerDevRuntime()
+            runtime: devRuntimeFor
         });
 
         const running = runner.run();
@@ -465,7 +466,7 @@ describe('DevRunner run', () => {
     }, 60_000);
 });
 
-describe('runPlain, with no terminal to answer prompts', () => {
+describe('runPlain, without a terminal to answer prompts', () => {
     afterEach(() => {
         vi.useRealTimers();
     });
@@ -474,7 +475,10 @@ describe('runPlain, with no terminal to answer prompts', () => {
         const store = new DevStore();
         let sessions = 0;
         const runtime = (): DevRuntime =>
-            fakeRuntime({ default: readyBot }, sessions++ === 0 ? { type: 'restart-required' } : undefined);
+            fakeRuntime(
+                { default: readyBot },
+                sessions++ === 0 ? { type: 'change-needs', needs: 'restart' } : undefined
+            );
         const runner = makeRunner({ store, runtime });
 
         const running = runPlain(store, runner, new PassThrough());
@@ -483,7 +487,17 @@ describe('runPlain, with no terminal to answer prompts', () => {
         await running;
     });
 
-    it('refreshes commands once, after a burst of saves stops', async () => {
+    it('rejects with CliDevQuitRequired when you save a file that needs a new process', async () => {
+        const store = new DevStore();
+        const runtime = fakeRuntime({ default: readyBot }, { type: 'change-needs', needs: 'quit' });
+        const runner = makeRunner({ store, runtime: () => runtime });
+
+        await expect(runPlain(store, runner, new PassThrough())).rejects.toMatchObject({
+            code: SeedcordErrorCode.CliDevQuitRequired
+        });
+    });
+
+    it('refreshes commands once after a burst of saves stops', async () => {
         const store = new DevStore();
         const runtime = fakeRuntime({ default: readyBot });
         const refresh = vi.spyOn(runtime, 'refreshCommands');
@@ -545,9 +559,29 @@ describe('runPlain, with no terminal to answer prompts', () => {
         await running;
     });
 
+    it('keeps running after a restart fails, and starts the bot again on a restart line', async () => {
+        const store = new DevStore();
+        const brokenBot = fakeBot({ start: () => Promise.reject(new Error('a half-edited save')) });
+        let sessions = 0;
+        const runtime = (): DevRuntime => fakeRuntime({ default: ++sessions === 2 ? brokenBot : readyBot });
+        const runner = makeRunner({ store, runtime });
+        const input = new PassThrough();
+
+        const running = runPlain(store, runner, input);
+        await vi.waitFor(() => expect(store.getState().phase).toBe('running'));
+        input.write('{"do":"restart"}\n');
+        await vi.waitFor(() => expect(store.getState().phase).toBe('error'));
+        input.write('{"do":"restart"}\n');
+        await vi.waitFor(() => expect(store.getState().phase).toBe('running'));
+
+        expect(sessions).toBe(3);
+        await runner.quit();
+        await running;
+    });
+
     it('rejects with the error of a session that fails to start', async () => {
         const store = new DevStore();
-        const runner = makeRunner({ store, runtime: () => new ServerDevRuntime() });
+        const runner = makeRunner({ store, runtime: devRuntimeFor });
 
         await expect(runPlain(store, runner, new PassThrough())).rejects.toThrow(
             /Cannot find \S+bot\.ts|Failed to load url/

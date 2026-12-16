@@ -149,7 +149,7 @@ export class VersionedDocsEngine implements NodeLookup, PackageRegistry {
         return null;
     }
 
-    // deferred so several setVersion calls cost one rebuild, and a slug-only render builds nothing
+    // deferred so several setVersion calls cost one rebuild, and a slug-only render skips the build
     private ensureBuilt(): void {
         if (!this.dirty) return;
         this.rebuild();
@@ -163,7 +163,12 @@ export class VersionedDocsEngine implements NodeLookup, PackageRegistry {
                 this.byKey.set(node.key, node);
             }
         }
-        this.docSearch = new DocSearch([...this.models.values()].flatMap((model) => model.indexes.search));
+        this.docSearch = new DocSearch(
+            this.models
+                .values()
+                .flatMap((model) => model.indexes.search)
+                .toArray()
+        );
     }
 }
 

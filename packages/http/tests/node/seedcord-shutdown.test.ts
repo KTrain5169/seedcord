@@ -3,12 +3,14 @@ import path from 'node:path';
 
 import { DRAIN_WINDOW_MS, shutdownOf } from '@seedcord/core/node/internal';
 import { Logger } from '@seedcord/logger';
+import { HttpStatus } from '@seedcord/utils/internal/http';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { Seedcord } from '#src/node/Seedcord';
 import { signedHeaders, type Signer } from '#tests/helpers/ed25519';
 import { slashPayload } from '#tests/helpers/interactions';
 import { bindSignedEnv, postSigned, serverConfig } from '#tests/helpers/nodeHost';
+import { restClients } from '#tests/helpers/restClients';
 
 import { whileGateHolds } from './discovery/fixtures/handlers/SlowGateCommand';
 
@@ -68,6 +70,19 @@ describe('http Seedcord shutdown', () => {
         expect(signalListeners()).toEqual(base.map((count) => count + 1));
     });
 
+    it("stops the REST client's sweep intervals, which would keep the stopped bot in memory", async () => {
+        await bindSignedEnv();
+        const host = new Seedcord(config());
+        const [rest] = restClients().slice(-1);
+        if (rest === undefined) throw new TypeError('the host built no REST client');
+        await host.start();
+
+        await host[Symbol.asyncDispose]();
+
+        expect(rest.clearHashSweeper).toHaveBeenCalledOnce();
+        expect(rest.clearHandlerSweeper).toHaveBeenCalledOnce();
+    });
+
     it('answers 503 to a request whose body arrives after shutdown starts', async () => {
         const signer = await bindSignedEnv();
         await using host = new Seedcord(config());
@@ -121,7 +136,7 @@ describe('http Seedcord shutdown', () => {
             () => shutdownOf(host).run(0, false)
         );
 
-        expect(response.status).toBe(202);
+        expect(response.status).toBe(HttpStatus.Accepted);
         // the gate held the ack past the shutdown start. A fast 202 would prove nothing
         expect(Date.now() - started).toBeGreaterThan(250);
     });
@@ -134,7 +149,7 @@ describe('http Seedcord shutdown', () => {
         await host.start();
 
         const response = await postSigned(host, signer, JSON.stringify(slashPayload('drainhang')));
-        expect(response.status).toBe(202);
+        expect(response.status).toBe(HttpStatus.Accepted);
 
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
         await runPastDrainWindow(shutdownOf(host).run(0, false));

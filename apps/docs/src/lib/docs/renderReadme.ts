@@ -28,7 +28,7 @@ function resolveAgainst(folderUrl: string, token: Tokens.Link | Tokens.Image): v
 // a separate marked instance keeps readme rendering independent of the shiki-configured global marked
 // in renderParagraphs.ts.
 function readmeMarked(folderUrl: string | undefined): Marked {
-    // one per readme, since it numbers repeated headings
+    // one per readme since it numbers repeated headings
     const slugger = new GithubSlugger();
 
     return new Marked({
@@ -42,7 +42,7 @@ function readmeMarked(folderUrl: string | undefined): Marked {
             await highlightCodeToken(token);
         },
         renderer: {
-            // marked leaves the id off a heading
+            // marked doesn't put an id on a heading
             heading({ tokens, depth }: Tokens.Heading): string {
                 const text = this.parser.parseInline(tokens);
                 const id = slugger.slug(this.parser.parseInline(tokens, visibleText));
@@ -55,7 +55,7 @@ function readmeMarked(folderUrl: string | undefined): Marked {
 // the browser picks the <picture> wordmark by OS prefers-color-scheme, and the site's data-theme
 // toggle can't override that. this rewrites it into data-theme-gated imgs, styled in globals.css.
 function themeWordmarkPictures(html: string): string {
-    return html.replace(/<picture>([\s\S]*?)<\/picture>/gi, (whole, inner: string) => {
+    return html.replaceAll(/<picture>([\s\S]*?)<\/picture>/gi, (whole, inner: string) => {
         const darkSource = /<source\b[^>]*prefers-color-scheme:\s*dark[^>]*>/i.exec(inner);
         const img = /<img\b[^>]*>/i.exec(inner);
         if (!darkSource || !img) return whole;

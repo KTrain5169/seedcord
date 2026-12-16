@@ -1,11 +1,10 @@
-import { BaseReplySender } from '@seedcord/core';
-import { deferFlags, sendFlags } from '@seedcord/core/internal';
+import { BaseReplySender, replyFileInfo } from '@seedcord/core/internal';
 import { InteractionResponseType, MessageFlags, Routes } from 'discord-api-types/v10';
 
 import type { REST, RawFile } from '@discordjs/rest';
 import type { Bus, DispatchContext } from '@seedcord/core';
-import type { SerializedReply } from '@seedcord/core/internal';
-import type { DeferOpts, ReplyResponse, SendOpts } from '@seedcord/types';
+import type { ReplyDefaults, SentFile, SerializedReply } from '@seedcord/core/internal';
+import type { ReplyFile, ReplyResponse } from '@seedcord/types';
 import type { APIMessage, APIModalInteractionResponseCallbackData } from 'discord-api-types/v10';
 import type { Except } from 'type-fest';
 
@@ -65,39 +64,38 @@ function callbackData(reply: SerializedReply, flags: number): MessageBody {
 }
 
 /**
- * Writes interaction responses over the Discord REST callback and webhook endpoints. Construction is
- * internal to the repliable handler bases and the dispatcher.
+ * Writes interaction responses over the Discord REST callback and webhook endpoints. Only the dispatcher
+ * constructs it.
  */
 export class ReplySender extends BaseReplySender<SentMessage> {
     public constructor(
         private readonly ref: InteractionRef,
         private readonly rest: REST,
         dispatch: DispatchContext,
-        bus: Bus
+        bus: Bus,
+        defaults: ReplyDefaults
     ) {
-        super({ bus, dispatch, interactionId: ref.id });
+        super({ bus, dispatch, interactionId: ref.id }, defaults);
     }
 
-    protected async writeReply(response: ReplyResponse | string, opts?: SendOpts): Promise<SentMessage | undefined> {
-        const reply = this.serialize(response);
+    protected async writeReply(reply: SerializedReply, flags: number): Promise<SentMessage | undefined> {
         const result = await this.callback(
             InteractionResponseType.ChannelMessageWithSource,
-            callbackData(reply, sendFlags(opts)),
+            callbackData(reply, flags),
             reply.files
         );
         return this.createdMessage(result);
     }
 
-    protected async writeDefer(opts?: DeferOpts): Promise<void> {
-        await this.callback(InteractionResponseType.DeferredChannelMessageWithSource, { flags: deferFlags(opts) });
+    protected async writeDefer(flags: number): Promise<void> {
+        await this.callback(InteractionResponseType.DeferredChannelMessageWithSource, { flags });
     }
 
     protected async writeDeferUpdate(): Promise<void> {
         await this.callback(InteractionResponseType.DeferredMessageUpdate);
     }
 
-    protected async writeUpdate(response: ReplyResponse | string): Promise<SentMessage | undefined> {
-        const reply = this.serialize(response);
+    protected async writeUpdate(reply: SerializedReply): Promise<SentMessage | undefined> {
         const result = await this.callback(
             InteractionResponseType.UpdateMessage,
             callbackData(reply, MessageFlags.IsComponentsV2),
@@ -106,12 +104,11 @@ export class ReplySender extends BaseReplySender<SentMessage> {
         return this.createdMessage(result);
     }
 
-    protected async writeFollowUp(response: ReplyResponse | string, opts?: SendOpts): Promise<SentMessage> {
-        const reply = this.serialize(response);
+    protected async writeFollowUp(reply: SerializedReply, flags: number): Promise<SentMessage> {
         // discord returns the created message for interaction-token followups either way. wait=true pins
         // that contract and matches the djs webhook client
         const result = await this.rest.post(Routes.webhook(this.ref.application_id, this.ref.token), {
-            body: callbackData(reply, sendFlags(opts)),
+            body: callbackData(reply, flags),
             query: new URLSearchParams({ wait: 'true' }),
             ...(reply.files && { files: this.rawFiles(reply.files) })
         });
@@ -119,16 +116,12 @@ export class ReplySender extends BaseReplySender<SentMessage> {
         return result as SentMessage;
     }
 
-    protected writeEditOriginal(response: ReplyResponse | string): Promise<SentMessage> {
-        return this.editMessage(
-            Routes.webhookMessage(this.ref.application_id, this.ref.token),
-            this.serialize(response)
-        );
+    protected writeEditOriginal(reply: SerializedReply): Promise<SentMessage> {
+        return this.editMessage(Routes.webhookMessage(this.ref.application_id, this.ref.token), reply);
     }
 
-    protected writeEditTarget(targetId: string, response: ReplyResponse | string): Promise<SentMessage> {
-        const route = Routes.webhookMessage(this.ref.application_id, this.ref.token, targetId);
-        return this.editMessage(route, this.serialize(response));
+    protected writeEditTarget(targetId: string, reply: SerializedReply): Promise<SentMessage> {
+        return this.editMessage(Routes.webhookMessage(this.ref.application_id, this.ref.token, targetId), reply);
     }
 
     protected async writeDeleteOriginal(): Promise<void> {
@@ -141,6 +134,10 @@ export class ReplySender extends BaseReplySender<SentMessage> {
 
     protected async writeModal(data: APIModalInteractionResponseCallbackData): Promise<void> {
         await this.callback(InteractionResponseType.Modal, data);
+    }
+
+    protected describeFile(file: ReplyFile): SentFile {
+        return replyFileInfo(file);
     }
 
     private async callback(

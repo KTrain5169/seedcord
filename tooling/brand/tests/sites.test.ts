@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { SiteAddress } from '#src/sites';
+import { releaseSites, SiteAddress } from '#src/sites';
+
+describe('releaseSites', () => {
+    it('sends a prerelease to next.seedcord.org and a release to seedcord.org', () => {
+        const next = releaseSites('0.25.0-next.2');
+        const stable = releaseSites('0.25.0');
+
+        expect([next.guide.url, next.telemetry]).toEqual([
+            'https://next.seedcord.org/guide',
+            'https://next.seedcord.org/telemetry'
+        ]);
+        expect([stable.guide.url, stable.telemetry]).toEqual([
+            'https://seedcord.org/guide',
+            'https://seedcord.org/telemetry'
+        ]);
+    });
+});
 
 describe('SiteAddress', () => {
     const guide = new SiteAddress('https://seedcord.org/guide');
@@ -21,7 +37,7 @@ describe('SiteAddress', () => {
         expect(guide.at('sitemap.xml')).toBe('https://seedcord.org/guide/sitemap.xml');
     });
 
-    it('joins onto a site with no base path', () => {
+    it('joins onto a site without a base path', () => {
         expect(new SiteAddress('https://seedcord.org').at('/sitemap.xml')).toBe('https://seedcord.org/sitemap.xml');
     });
 
@@ -32,7 +48,7 @@ describe('SiteAddress', () => {
         expect(slashed.at('/packages')).toBe('https://preview.example.dev/docs/packages');
     });
 
-    it('leaves the protocol off its label', () => {
+    it("doesn't include the protocol in its label", () => {
         expect(guide.label).toBe('seedcord.org/guide');
         expect(new SiteAddress('http://localhost:3001/docs').label).toBe('localhost:3001/docs');
     });

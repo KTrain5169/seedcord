@@ -79,9 +79,9 @@ describe('RemoveWizard with the clean questions', () => {
         ]);
         expect(maskStepTimes(await terminal.screen())).toBe(
             [
-                finished('guilds        T  3 guilds'),
-                finished('connect       T'),
-                finished('scan          T  2 duplicates in 2 guilds'),
+                finished('guilds           T  3 guilds'),
+                finished('connect          T'),
+                finished('scan             T  2 duplicates in 2 guilds'),
                 '',
                 '  Alpha  1 duplicate',
                 '      /ban',
@@ -89,14 +89,14 @@ describe('RemoveWizard with the clean questions', () => {
                 '  Beta  1 duplicate',
                 '      /kick',
                 '',
-                finished('delete        T  2 deleted'),
+                finished('delete           T  2 deleted'),
                 '',
                 '  Global commands untouched.'
             ].join('\n')
         );
     });
 
-    it('prints cancelled and deletes nothing when a prompt is cancelled', async () => {
+    it('prints cancelled and keeps every command when a prompt is cancelled', async () => {
         using terminal = new PromptTerminal();
         const { deleted, done } = wizard(terminal);
 
@@ -107,7 +107,7 @@ describe('RemoveWizard with the clean questions', () => {
         expect(await terminal.screen()).toBe('  cancelled');
     });
 
-    it('deletes nothing and says so when the delete is declined', async () => {
+    it('keeps every command and says so when the delete is declined', async () => {
         using terminal = new PromptTerminal();
         const { deleted, done } = wizard(terminal);
 
@@ -128,7 +128,7 @@ describe('RemoveWizard with the clean questions', () => {
         await done;
 
         expect(deleted).toEqual(['/applications/app-1/guilds/g1/commands/11']);
-        expect(maskStepTimes(await terminal.screen())).toContain('guilds        T  1 guild, using Alpha');
+        expect(maskStepTimes(await terminal.screen())).toContain('guilds           T  1 guild, using Alpha');
     });
 
     it.each([
@@ -145,14 +145,14 @@ describe('RemoveWizard with the clean questions', () => {
         expect(await terminal.screen()).toContain(line);
     });
 
-    it('warns about a command it could not delete, then throws CliCommandsNotDeleted', async () => {
+    it('warns about a command it could not delete, then throws CliSomeFailed', async () => {
         using terminal = new PromptTerminal();
         const { done } = wizard(terminal, {
             '/applications/app-1/guilds/g1/commands/11': new Error('Unknown Command')
         });
 
         await terminal.press(KEY.enter, KEY.tab, KEY.down, KEY.tab, KEY.enter, 'y', KEY.enter);
-        await expect(done).rejects.toMatchObject({ code: SeedcordErrorCode.CliCommandsNotDeleted });
+        await expect(done).rejects.toMatchObject({ code: SeedcordErrorCode.CliSomeFailed });
 
         const screen = await terminal.screen();
         const warning = stripVTControlCharacters(levelMark('warn'));
@@ -171,7 +171,7 @@ describe('RemoveWizard with the purge questions', () => {
         expect(cleared.map(({ route }) => route)).toEqual(['/applications/app-1/guilds/g1/commands']);
         expect(deleted).toEqual([]);
         const screen = maskStepTimes(await terminal.screen()).replaceAll(' ', ' ');
-        expect(screen).toContain('scan          T  3 commands in 1 guild');
+        expect(screen).toContain('scan             T  3 commands in 1 guild');
         expect(screen).toContain('  Alpha  3 commands\n      /ban /setup Report (message)');
     });
 
@@ -184,7 +184,7 @@ describe('RemoveWizard with the purge questions', () => {
 
         expect(cleared.map(({ route }) => route)).toEqual(['/applications/app-1/commands']);
         const screen = maskStepTimes(await terminal.screen());
-        expect(screen).toContain('scan          T  2 commands globally');
+        expect(screen).toContain('scan             T  2 commands globally');
         expect(screen).not.toContain('Global commands untouched.');
     });
 

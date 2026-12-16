@@ -23,11 +23,11 @@
 
 ## About
 
-`@seedcord/event-emitter` exports `TypedEventEmitter`, which ties each event name to its payload types. A typo in an event name or a wrong argument is a compile error. It imports nothing from Node, so it runs on Node, Bun, and Cloudflare Workers.
+`@seedcord/event-emitter` exports `TypedEventEmitter`, which ties each event name to its payload types. A typo in an event name or a wrong argument is a compile error. It doesn't import from Node, so it runs on Node, Bun, and Cloudflare Workers.
 
 Both seedcord transports depend on it and re-export it, and a bot's `this.core.bus` is one. Install it directly for a typed emitter in any project. It doesn't depend on any package.
 
-seedcord is pre-1.0, so a minor version can break your code. Each release's changelog says what changed and how to update.
+seedcord finally has a release candidate! The framework is very stable now, though you may need to change your code if we find things that need small breaking fixes. The changelog will have everything you need to safely update your code.
 
 ## Installation
 
@@ -55,3 +55,34 @@ const [startedAt] = await bus.waitFor('ready', { timeoutMs: 5_000 });
 ```
 
 `waitFor` resolves with the next payload for that event. It rejects with a `WaitForError` when `timeoutMs` passes or a `signal` aborts.
+
+### Async listeners
+
+`emit()` calls each listener and doesn't wait for a promise that a listener returns, so nothing handles a rejection from an async listener. To handle those, subclass the emitter and call the protected `emitSafe()`. It hands `onListenerRun` a promise for each listener it calls, and hands `onListenerError` each error that a listener throws. Override both:
+
+```ts
+import { TypedEventEmitter } from '@seedcord/event-emitter';
+
+class Jobs extends TypedEventEmitter<{ done: [id: string] }> {
+    public readonly running = new Set<Promise<void>>();
+
+    public finish(id: string): void {
+        this.emitSafe('done', id);
+    }
+
+    protected override onListenerRun(run: Promise<void>): void {
+        this.running.add(run);
+        void run.finally(() => this.running.delete(run));
+    }
+
+    protected override onListenerError(error: unknown): void {
+        console.error('a done listener failed', error);
+    }
+}
+```
+
+`onListenerAdded` runs each time `on()` or `once()` adds a listener, so an override can react when an event gets its first one.
+
+---
+
+<p align="center"><sub>Built by <a href="https://github.com/materwelonDhruv">@materwelonDhruv</a></sub></p>

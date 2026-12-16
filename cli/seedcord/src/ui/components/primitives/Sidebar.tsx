@@ -80,7 +80,7 @@ export function statusFacts(state: DevState, uptimeMs: number | null, withTarget
                   value: withTarget ? `v${transport.version} · ${transport.target}` : `v${transport.version}`
               },
         uptimeMs === null ? null : { label: 'up', value: formatUptime(uptimeMs) },
-        // only the http host reports one
+        // null until the bot reports its endpoints
         port === null ? null : { label: 'port', value: portValue(port) },
         tunnel === null ? null : { label: 'tunnel', value: tunnelValue(tunnel) },
         { label: 'logs', value: LOG_DIR }
@@ -97,7 +97,7 @@ interface StatusBlockProps {
 export function StatusBlock({ state, uptimeMs, withTarget }: StatusBlockProps): ReactElement {
     return (
         <Box flexDirection="column">
-            <StatusBadge phase={state.phase} animate={state.idleAnimation} />
+            <StatusBadge state={state} animate={state.idleAnimation} />
             {state.status ? <Text wrap="truncate">{state.status}</Text> : null}
             {statusFacts(state, uptimeMs, withTarget).map((fact) => (
                 <Meta key={fact.label} label={fact.label} value={fact.value} />

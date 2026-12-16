@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vite-plus/test';
 
-import { Kv } from '#src/kv/Kv';
 import { MemoryDriver } from '#src/kv/MemoryDriver';
 import { KvRateLimiter } from '#src/rateLimiter/KvRateLimiter';
+import { kvOf } from '#tests/utils/kvOf';
 import { memoryRateLimiter } from '#tests/utils/memoryRateLimiter';
 
 import type { KvDriver, KvEntry } from '@seedcord/types';
@@ -67,9 +67,26 @@ describe('KvRateLimiter concurrent charges', () => {
         expect(limited).toHaveLength(2);
     });
 
+    it('admits exactly limit charges from two copies of a bot over one versioned driver', async () => {
+        const driver = new MemoryDriver();
+        // each Kv has its own queue, the same as two processes
+        const first = new KvRateLimiter(kvOf(driver));
+        const second = new KvRateLimiter(kvOf(driver));
+        const window = { windowMs: 1000, limit: 3 };
+
+        const charges = Promise.all(
+            Array.from({ length: 6 }, async (_, i) => (i % 2 === 0 ? first : second).charge('user', window))
+        );
+        // the retries wait on timers. fake timers only run when the test advances them
+        await vi.runAllTimersAsync();
+
+        const results = await charges;
+        expect(results.filter((result) => !result.limited)).toHaveLength(3);
+    });
+
     it('stops counting a use that expires while a charge waits in the queue', async () => {
         const driver = new GatedDriver();
-        const limiter = new KvRateLimiter(new Kv(driver));
+        const limiter = new KvRateLimiter(kvOf(driver));
         await limiter.charge('user', { windowMs: 1000, limit: 2 });
 
         const held = driver.holdNextWrite();

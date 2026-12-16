@@ -42,19 +42,40 @@ describe('ChangelogSections headings', () => {
             )
         );
 
-        expect(out).toContain('### 💥 Breaking\n\n- Dropped the `legacy` preset. ([#400](url))');
+        expect(out).toContain('### 💥 Major (breaking)\n\n- Dropped the `legacy` preset. ([#400](url))');
+        expect(regrouped(out)).toBe(out);
     });
 
-    it('files an unmarked major bump under stable', () => {
+    it('keeps the plain breaking heading on a minor past 1.0', () => {
         const out = regrouped(
-            lines('## 1.0.0', '', '### Major Changes', '', '- Now stable at 1.0.0. ([#401](url))', '')
+            lines('## 3.1.0', '', '### Minor Changes', '', '- **BREAKING:** Renamed `a` to `b`. ([#402](url))', '')
         );
 
-        expect(out).toContain('### 🎉 Stable\n\n- Now stable at 1.0.0. ([#401](url))');
-        expect(out).not.toContain('Breaking');
+        expect(out).toContain('### 💥 Breaking\n\n- Renamed `a` to `b`. ([#402](url))');
     });
 
-    it('leaves a file with no sections alone', () => {
+    it('files an unmarked major bump under stable, above the breaking changes', () => {
+        const out = regrouped(
+            lines(
+                '## 1.0.0',
+                '',
+                '### Major Changes',
+                '',
+                '- Now stable at 1.0.0. ([#401](url))',
+                '',
+                '### Minor Changes',
+                '',
+                '- **BREAKING:** Dropped the `legacy` preset. ([#400](url))',
+                ''
+            )
+        );
+
+        expect(out).toContain(
+            '### 🎉 Stable\n\n- Now stable at 1.0.0. ([#401](url))\n\n### 💥 Major (breaking)\n\n- Dropped the `legacy` preset.'
+        );
+    });
+
+    it("doesn't change a file without sections", () => {
         const text = lines('# @seedcord/core', '');
 
         expect(regrouped(text)).toBe(text);
@@ -138,7 +159,7 @@ describe('ChangelogSections marker placement', () => {
 });
 
 describe('ChangelogSections text it does not recognize', () => {
-    it('leaves a version alone when a section carries an unknown #### heading', () => {
+    it("doesn't change a version when a section has an unknown #### heading", () => {
         const text = lines(
             '## 0.1.0',
             '',
@@ -155,7 +176,7 @@ describe('ChangelogSections text it does not recognize', () => {
         expect(regrouped(text)).toBe(text);
     });
 
-    it('leaves a version alone when text sits above the first entry', () => {
+    it("doesn't change a version when text sits above the first entry", () => {
         const text = lines(
             '## 0.1.0',
             '',

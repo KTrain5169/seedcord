@@ -1,3 +1,4 @@
+import { REST } from '@discordjs/rest';
 import { Bus, Subscriber, WebhookLog, WebhookUrl, Subscribe } from '@seedcord/core';
 import { PublishDefault, RegisteredCount, SubscriberLoader } from '@seedcord/core/internal';
 import { SeedcordErrorCode } from '@seedcord/errors';
@@ -6,6 +7,7 @@ import { Envapter, PortableSource } from 'envapt';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { BUILT_ROOT, registerBuiltFiles } from '#tests/helpers/builtFiles';
+import { emptyHost } from '#tests/helpers/emptyHost';
 
 import type { CoreBase, SubscriptionData } from '@seedcord/core';
 
@@ -35,16 +37,16 @@ class MalformedReporter extends WebhookLog<'unknownException', CoreBase> {
     }
 }
 
-// justified: the Bus only stores core and doesn't read a member during publish
+// justified: the Bus reads only core.rest, to listen for rate limits when the loader registers the defaults
 function stubBus(): Bus {
-    return new Bus({} as unknown as CoreBase);
+    return new Bus({ rest: new REST() } as unknown as CoreBase);
 }
 
 async function loadInto(bus: Bus, subscriber: abstract new (...args: never[]) => object): Promise<void> {
     using _builtFiles = registerBuiltFiles({
         [`/subscribers/${subscriber.name}.ts`]: { [subscriber.name]: subscriber }
     });
-    await new SubscriberLoader(bus, `${BUILT_ROOT}/subscribers`).init();
+    await new SubscriberLoader(bus, { path: `${BUILT_ROOT}/subscribers` }, emptyHost()).init();
 }
 
 const payload = (): SubscriptionData<'unknownException'> => ({
@@ -71,7 +73,7 @@ describe('subscribers loaded from the built files on workerd', () => {
         });
     });
 
-    it('warns at registration and never registers a reporter with no url set', async () => {
+    it('warns at registration and never registers a reporter without a url set', async () => {
         const bus = stubBus();
         // the warn comes off the bus's own logger instance
         const warn = vi.spyOn(Logger.prototype, 'warn');

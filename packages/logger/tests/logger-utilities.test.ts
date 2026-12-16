@@ -1,3 +1,6 @@
+import { paint } from '@seedcord/errors';
+import { setColorLevel } from '@seedcord/errors/internal';
+import chalk from 'chalk';
 import { describe, expect, it } from 'vite-plus/test';
 
 import { LoggerUtilities } from '#src/LoggerUtilities';
@@ -15,6 +18,13 @@ class FakeLogger implements ILogger {
     private record(level: LogLevel) {
         return (text: string): void => void this.calls.push({ level, text });
     }
+}
+
+// chalk's level belongs to the whole worker, and the next test file would inherit it
+function fullColor(): Disposable {
+    const before = chalk.level;
+    setColorLevel(3);
+    return { [Symbol.dispose]: () => setColorLevel(before) };
 }
 
 const plain = (value: string): string =>
@@ -50,19 +60,20 @@ describe('LoggerUtilities', () => {
         expect(text).toContain('./src/Ping.ts');
     });
 
-    it('leaves an out-of-cwd path unchanged', () => {
+    it("doesn't change an out-of-cwd path", () => {
         const logger = new FakeLogger();
         new LoggerUtilities(logger).registration('Ping', '/elsewhere/Ping.ts');
         expect(logger.calls[0]?.text).toContain('/elsewhere/Ping.ts');
     });
 
-    it('logs initialization start and end', () => {
+    it('logs the initializing and initialized lines at debug', () => {
         const logger = new FakeLogger();
         const utils = new LoggerUtilities(logger);
         utils.initialization('Bot', 'start');
         utils.initialization('Bot', 'end');
         expect(logger.calls[0]?.text).toContain('Initializing Bot');
         expect(logger.calls[1]?.text).toContain('Initialized Bot');
+        expect(logger.calls.map((call) => call.level)).toEqual(['debug', 'debug']);
     });
 
     it('logs progress with and without an item label', () => {
@@ -92,6 +103,18 @@ describe('LoggerUtilities', () => {
         expect(parts[0]).toContain('Loaded handlers');
         expect(parts[1]).toContain('alpha');
         expect(parts[2]).toContain('beta');
+    });
+
+    it.each([
+        ['warn', 'amber'],
+        ['error', 'coral'],
+        ['info', 'mint']
+    ] as const)('colors a %s block heading %s', (level, tone) => {
+        using _colors = fullColor();
+        const logger = new FakeLogger();
+        new LoggerUtilities(logger).block('Head', ['line'], level);
+
+        expect(logger.calls[0]?.text.split('\n')[0]).toBe(paint[tone].bold('Head'));
     });
 
     it('applies a custom heading styler to a block', () => {
@@ -132,7 +155,7 @@ describe('LoggerUtilities', () => {
         for (const line of lines) expect(plain(line).length).toBeLessThanOrEqual(14);
     });
 
-    it('logs nothing for an empty list and only the heading when one is given', () => {
+    it('logs only the heading for an empty list if one is given', () => {
         const empty = new FakeLogger();
         new LoggerUtilities(empty).list([]);
         expect(empty.calls).toHaveLength(0);

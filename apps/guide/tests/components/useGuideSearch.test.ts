@@ -1,3 +1,4 @@
+import { HttpStatus } from '@seedcord/utils/internal/http';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -37,7 +38,7 @@ function serving(sections: Response[] = []): Server {
         signals.set(question, init?.signal ?? undefined);
         return new Promise<Response>((resolve, reject) => {
             pending.set(question, (reply) => {
-                if (reply instanceof Error) reject(reply);
+                if (Error.isError(reply)) reject(reply);
                 else resolve(reply ?? Response.json(ANSWERS[question] ?? []));
             });
         });
@@ -79,7 +80,8 @@ const SECTIONS: GuideSection[] = [
 // the hook keeps the loaded sections for the life of the module
 async function freshSearch(): Promise<typeof useGuideSearch> {
     vi.resetModules();
-    return (await import('#components/useGuideSearch')).useGuideSearch;
+    const { useGuideSearch: freshHook } = await import('#components/useGuideSearch');
+    return freshHook;
 }
 
 async function pauseTyping(): Promise<void> {
@@ -112,7 +114,7 @@ describe('useGuideSearch', () => {
         expect(matchedRows(result.current)[0]).toBe(before);
     });
 
-    it('says nothing matched once every group comes back empty', async () => {
+    it('says that nothing matched once every group comes back empty', async () => {
         serving([Response.json(SECTIONS)]);
         const search = await freshSearch();
         const { result } = renderHook(() => search('z', true).groups);
@@ -223,7 +225,10 @@ describe('useGuideSearch', () => {
             initialProps: { typed: 'cooldown', open: true }
         });
         await pauseTyping();
-        await answer('cooldown', new Response(null, { status: 429, headers: { 'retry-after': '60' } }));
+        await answer(
+            'cooldown',
+            new Response(null, { status: HttpStatus.TooManyRequests, headers: { 'retry-after': '60' } })
+        );
         expect(noticeOf(result.current, 'Related')).toBe('Too many searches. Try again in 1 minute.');
 
         rerender({ typed: 'kysely', open: true });
@@ -256,7 +261,10 @@ describe('useGuideSearch', () => {
     });
 
     it('loads the guide sections once the dialog opens, and again on the next open after a failure', async () => {
-        const { sectionLoads } = serving([new Response(null, { status: 503 }), Response.json(SECTIONS)]);
+        const { sectionLoads } = serving([
+            new Response(null, { status: HttpStatus.ServiceUnavailable }),
+            Response.json(SECTIONS)
+        ]);
         const search = await freshSearch();
         const { result, rerender } = renderHook(({ open }) => search('cool', open).groups, {
             initialProps: { open: false }

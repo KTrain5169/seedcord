@@ -35,6 +35,11 @@ export default defineConfig({
                 rules: ['react-doctor/async-await-in-loop']
             },
             {
+                // an instrumentation has to patch a library before a later entry imports it
+                files: ['**/core/modules/Preload.ts'],
+                rules: ['react-doctor/async-await-in-loop']
+            },
+            {
                 // Button asChild merges the aria-label onto the anchor
                 files: ['**/components/docs/entity/EntityHeader.tsx'],
                 rules: ['react-doctor/control-has-associated-label']
@@ -70,7 +75,7 @@ export default defineConfig({
                 rules: ['react-doctor/nextjs-no-img-element']
             },
             {
-                // the docs builder runs this server-side, with no security exposure
+                // the crypto warning doesn't apply because this formats public type signatures for the docs pages
                 files: ['**/lib/docs/builders/buildSignatureDetails.ts'],
                 rules: ['react-doctor/insecure-crypto-risk']
             },
@@ -141,8 +146,8 @@ export default defineConfig({
                 rules: ['react-doctor/async-await-in-loop']
             },
             {
-                // bulk deletes go one call at a time to keep under discord's rate limit
-                files: ['**/commands/DiscordSession.ts'],
+                // bulk deletes and emoji calls go one at a time to keep under discord's rate limit
+                files: ['**/commands/DiscordSession.ts', '**/commands/emojis/outcome.ts'],
                 rules: ['react-doctor/async-await-in-loop']
             },
             {

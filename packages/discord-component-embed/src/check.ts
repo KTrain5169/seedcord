@@ -221,11 +221,14 @@ function findTags(html: string, name: 'script' | 'link'): Tag[] {
     // a <link> written inside a script is text in that script
     const keep = (match: string): boolean => name === 'script' && !match.startsWith('<!--');
     const visible = html.replaceAll(COMMENT_OR_SCRIPT, (match) => (keep(match) ? match : ''));
-    return [...visible.matchAll(name === 'script' ? SCRIPT_TAG : LINK_TAG)].map(([, attributes = '', body = '']) => ({
-        attributes: parseAttributes(attributes),
-        // HTML doesn't decode character references inside a script
-        body
-    }));
+    return visible
+        .matchAll(name === 'script' ? SCRIPT_TAG : LINK_TAG)
+        .map(([, attributes = '', body = '']) => ({
+            attributes: parseAttributes(attributes),
+            // left raw because HTML doesn't decode character references inside a script
+            body
+        }))
+        .toArray();
 }
 
 function parseAttributes(source: string): ReadonlyMap<string, string> {
@@ -278,7 +281,7 @@ function checkJsonText(sentJson: string, minify: (payload: unknown) => string): 
         };
     }
 
-    // collectPayloadErrors found nothing wrong with its shape
+    // its shape passed collectPayloadErrors
     const { component } = payload as ComponentEmbedPayload;
     return { status: 'pass', bytes, ...embedStats(component) };
 }

@@ -6,26 +6,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import { levelMark } from '#core/output/levelMark';
 import { StepPrinter } from '#core/output/StepPrinter';
+import { fakeTerminal } from '#tests/fakeTerminal';
 
-import type { Terminal } from '#core/output/terminal';
 import type { ILogSink, LogRecord } from '@seedcord/types';
 
-interface FakeTerminal extends Terminal {
-    readonly text: () => string;
-}
-
-function pipedTerminal(): FakeTerminal {
-    let written = '';
-    return {
-        isTTY: false,
-        columns: 80,
-        write: (chunk: string | Uint8Array) => {
-            written += String(chunk);
-            return true;
-        },
-        text: () => stripVTControlCharacters(written)
-    };
-}
+type FakeTerminal = ReturnType<typeof fakeTerminal>;
 
 class ConsoleSink implements ILogSink {
     public readonly kind = 'console';
@@ -45,8 +30,8 @@ function printer(verbose = false): StepPrinter<'config' | 'type check'> {
 }
 
 beforeEach(() => {
-    stdout = pipedTerminal();
-    stderr = pipedTerminal();
+    stdout = fakeTerminal();
+    stderr = fakeTerminal();
 });
 
 afterEach(() => {
@@ -86,6 +71,16 @@ describe('StepPrinter', () => {
         );
     });
 
+    it('ends the usage data answer in the same column as the step times when the step labels are shorter', async () => {
+        const steps = new StepPrinter({ command: 'ask', labels: ['search'], verbose: false, stdout, stderr });
+
+        steps.answer('usage data', 'yes');
+        await steps.step('search', () => Promise.resolve());
+
+        const [answer, step] = stdout.text().split('\n');
+        expect(answer?.length).toBe(step?.length);
+    });
+
     it('marks a failed step with a cross and rethrows', async () => {
         const failure = new Error('tsc crashed');
 
@@ -108,7 +103,7 @@ describe('StepPrinter', () => {
         const registry = LoggerChannelRegistry.instance;
         const consoleSink = new ConsoleSink();
         registry.reset();
-        registry.configure({ level: 'trace', sinks: [consoleSink] });
+        registry.configure({ level: 'trace', console: consoleSink });
 
         await printer().step('config', () => {
             new Logger('Bot').info('connecting to the database');
@@ -122,7 +117,7 @@ describe('StepPrinter', () => {
     it('prints a warning from inside a step while the step still runs', async () => {
         const registry = LoggerChannelRegistry.instance;
         registry.reset();
-        registry.configure({ level: 'trace', sinks: [new ConsoleSink()] });
+        registry.configure({ level: 'trace', console: new ConsoleSink() });
         let shownDuringStep = '';
 
         await printer().step('config', () => {
@@ -138,9 +133,9 @@ describe('StepPrinter', () => {
     it('clears the spinner line before it prints a warning on a terminal', async () => {
         const registry = LoggerChannelRegistry.instance;
         registry.reset();
-        registry.configure({ level: 'trace', sinks: [new ConsoleSink()] });
+        registry.configure({ level: 'trace', console: new ConsoleSink() });
         let raw = '';
-        stdout = { ...pipedTerminal(), isTTY: true, write: (chunk) => (raw += String(chunk)).length > 0 };
+        stdout = { ...fakeTerminal(80), write: (chunk) => (raw += String(chunk)).length > 0 };
 
         await printer().step('config', () => {
             new Logger('Bot').warn('cache is stale');
@@ -153,7 +148,7 @@ describe('StepPrinter', () => {
     it('shows logger output below info under a step only with --verbose', async () => {
         const registry = LoggerChannelRegistry.instance;
         registry.reset();
-        registry.configure({ level: 'trace', sinks: [new ConsoleSink()] });
+        registry.configure({ level: 'trace', console: new ConsoleSink() });
         const warmCache = (): Promise<void> => {
             new Logger('Bot').debug('cache warmed');
             return Promise.resolve();
