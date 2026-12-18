@@ -1,7 +1,7 @@
 import { ContainerBuilder } from '@discordjs/builders';
-import { DispatchContext } from '@seedcord/core';
-import { PublishDefault } from '@seedcord/core/internal';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DispatchContext, PublishDefault, serializeReply } from '@seedcord/core/internal';
+import { MessageFlags } from 'discord.js';
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { getConfirmation } from '#bot/confirm';
 import { CONFIRM_DEF } from '#bot/confirm/reserved';
@@ -60,7 +60,7 @@ function winner(customId: string, userId = 'u1') {
 const v2Prompt = (): ReplyResponse => ({ components: [new ContainerBuilder()] });
 const outcomeCard: ReplyResponse = { components: [new ContainerBuilder()] };
 // the sender serializes each component to raw API data before the wire call
-const outcomeComponents = outcomeCard.components.map((c) => c.toJSON());
+const outcomeComponents = serializeReply(outcomeCard, 'test').components;
 
 describe('getConfirmation', () => {
     let event: ReturnType<typeof mockEvent>;
@@ -74,11 +74,12 @@ describe('getConfirmation', () => {
     // justified: the fixture implements only the surface getConfirmation reads off a handler
     function handlerFor(
         source: object,
-        routeId = 'confirm-test',
-        bus: Bus = stubBus()
+        route = 'confirm-test',
+        bus: Bus = stubBus(),
+        isEphemeralByDefault = true
     ): RepliableHandler<NonModalInteraction> {
         const interaction = source as NonModalInteraction;
-        const sender = new ReplySender(interaction, new DispatchContext(routeId), bus);
+        const sender = new ReplySender(interaction, new DispatchContext('slash', route), bus, isEphemeralByDefault);
         return {
             getEvent: () => interaction,
             sender
@@ -88,15 +89,22 @@ describe('getConfirmation', () => {
     const run = (prompt: Prompt, options?: DefaultConfirmOptions): Promise<boolean> =>
         (getConfirmation as ConfirmCall)(handlerFor(event), prompt, options);
 
-    it('sends the prompt through the handler sender, so the publish carries the handler routeId', async () => {
+    it('sends the prompt through the handler sender, so the publish has the handler routeId', async () => {
         const publish = vi.fn();
         // justified: the sender reads only the publish slot off the bus
         const bus = { [PublishDefault]: publish } as unknown as Bus;
 
-        await (getConfirmation as ConfirmCall)(handlerFor(event, 'slash:ban', bus), v2Prompt);
+        await (getConfirmation as ConfirmCall)(handlerFor(event, 'ban', bus), v2Prompt);
 
         const sent = publish.mock.calls.find(([key]) => key === 'responseAttempted');
         expect(sent?.[1]).toMatchObject({ routeId: 'slash:ban' });
+    });
+
+    it('sends a public prompt on a bot that defaults to public', async () => {
+        await (getConfirmation as ConfirmCall)(handlerFor(event, 'confirm-test', stubBus(), false), v2Prompt);
+
+        const [options] = event.reply.mock.calls[0] as [{ flags: number }];
+        expect(options.flags & MessageFlags.Ephemeral).toBe(0);
     });
 
     it('resolves true when the user confirms', async () => {
@@ -194,7 +202,7 @@ describe('getConfirmation', () => {
                 user: { id: userId },
                 reply: vi.fn().mockResolvedValue({ resource: { message } })
             };
-            return (getConfirmation as ConfirmCall)(handlerFor(ev, `slash:${userId}`), v2Prompt);
+            return (getConfirmation as ConfirmCall)(handlerFor(ev, userId), v2Prompt);
         }
         const [a, b] = await Promise.all([flow(confirmWire, 'userA'), flow(cancelWire, 'userB')]);
         expect(a).toBe(true);

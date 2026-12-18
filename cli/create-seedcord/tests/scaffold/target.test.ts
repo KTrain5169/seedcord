@@ -1,9 +1,9 @@
-import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { SeedcordErrorCode, isSeedcordError } from '@seedcord/errors';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vite-plus/test';
 
 import { claimTarget } from '#scaffold/target';
 import { thrownBy } from '#tests/thrownBy';
@@ -21,7 +21,7 @@ describe('claimTarget', () => {
         expect(claimTarget(target)).toEqual({ existed: false });
     });
 
-    it('reports an existing empty directory, which the cleanup leaves behind', async () => {
+    it("reports an existing empty directory, which the cleanup doesn't remove", async () => {
         const target = join(await scratch(), 'my-bot');
         await mkdir(target);
 
@@ -57,4 +57,18 @@ describe('claimTarget', () => {
 
         expect(isSeedcordError(thrown, undefined, SeedcordErrorCode.CreateTargetNotEmpty)).toBe(true);
     });
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+        "throws CreateInvalidAnswer with the path when it can't read the folder",
+        async () => {
+            const target = join(await scratch(), 'my-bot');
+            await mkdir(target, { mode: 0o000 });
+            onTestFinished(() => chmod(target, 0o700));
+
+            const thrown = thrownBy(() => claimTarget(target));
+
+            expect(isSeedcordError(thrown, undefined, SeedcordErrorCode.CreateInvalidAnswer)).toBe(true);
+            expect((thrown as Error).message).toContain(target);
+        }
+    );
 });

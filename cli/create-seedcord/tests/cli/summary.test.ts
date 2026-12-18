@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { stripVTControlCharacters } from 'node:util';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
+import { PackageManager } from '#cli/PackageManager';
 import { parseInput } from '#cli/parseInput';
-import { dashboardToggles, nextSteps as paintedSteps, reproducingCommand } from '#cli/summary';
+import { dashboardToggles, nextSteps as paintedSteps, pendingNotice, reproducingCommand } from '#cli/summary';
 import { version } from '#cli/version';
 import { STEPS } from '#interview/steps';
 import { BOT_TOKEN } from '#tests/token';
@@ -44,51 +45,75 @@ const HTTP: ScaffoldAnswers = {
     git: true
 };
 
+const PNPM = new PackageManager('pnpm');
+
 describe('nextSteps', () => {
     it('opens with the directory to change into', () => {
-        expect(nextSteps(GATEWAY, { agent: 'pnpm', installed: true })[0]).toBe('cd my-bot');
+        expect(nextSteps(GATEWAY, { manager: PNPM, pending: [] })[0]).toBe('cd my-bot');
     });
 
     it('keeps a spaced directory whole when a shell reads the cd line', () => {
-        const [cd = ''] = nextSteps({ ...GATEWAY, directory: 'my bots/bot' }, { agent: 'pnpm', installed: true });
+        const [cd = ''] = nextSteps({ ...GATEWAY, directory: 'my bots/bot' }, { manager: PNPM, pending: [] });
 
         expect(shellWordsAfter('cd', cd)).toEqual(['my bots/bot']);
     });
 
     it('uses the running package manager for the dev script', () => {
-        expect(nextSteps(GATEWAY, { agent: 'npm', installed: true })).toContain('npm run dev');
-        expect(nextSteps(GATEWAY, { agent: 'pnpm', installed: true })).toContain('pnpm run dev');
+        expect(nextSteps(GATEWAY, { manager: new PackageManager('npm'), pending: [] })).toContain('npm run dev');
+        expect(nextSteps(GATEWAY, { manager: PNPM, pending: [] })).toContain('pnpm run dev');
     });
 
-    it('adds the install when the run skipped it', () => {
-        const steps = nextSteps(GATEWAY, { agent: 'pnpm', installed: false });
+    it('lists every pending command before the dev script', () => {
+        const pending = [
+            { command: 'pnpm', args: ['add', '-D', 'seedcord'] },
+            { command: 'pnpm', args: ['add', 'envapt'] }
+        ];
+        const steps = nextSteps(GATEWAY, { manager: PNPM, pending });
 
-        expect(steps).toContain('pnpm install');
-        expect(steps.indexOf('pnpm install')).toBeLessThan(steps.indexOf('pnpm run dev'));
+        expect(steps).toEqual(['cd my-bot', 'pnpm add -D seedcord', 'pnpm add envapt', 'pnpm run dev']);
     });
 
-    it('leaves the install out when it already ran', () => {
-        expect(nextSteps(GATEWAY, { agent: 'pnpm', installed: true })).not.toContain('pnpm install');
+    it('keeps a range whole when a shell reads a pending command', () => {
+        const pending = [{ command: 'pnpm', args: ['add', '-D', 'vite@^8.4.0'] }];
+        const [, add = ''] = nextSteps(GATEWAY, { manager: PNPM, pending });
+
+        expect(add).toContain('"vite@^8.4.0"');
     });
 
     it('asks for nothing in .env when every secret was pasted', () => {
-        expect(nextSteps(HTTP, { agent: 'pnpm', installed: true }).join('\n')).not.toContain('.env');
+        expect(nextSteps(HTTP, { manager: PNPM, pending: [] }).join('\n')).not.toContain('.env');
     });
 
     it('lists a step to add the token to .env before the dev script when you skipped it', () => {
-        const steps = nextSteps({ ...HTTP, token: null }, { agent: 'pnpm', installed: true });
+        const steps = nextSteps({ ...HTTP, token: null }, { manager: PNPM, pending: [] });
 
         expect(steps).toContain('add DISCORD_BOT_TOKEN to .env');
         expect(steps.indexOf('add DISCORD_BOT_TOKEN to .env')).toBeLessThan(steps.indexOf('pnpm run dev'));
     });
 });
 
+describe('pendingNotice', () => {
+    it('lists the pending commands', () => {
+        const notice = pendingNotice([
+            { command: 'yarn', args: ['add', '-D', 'seedcord'] },
+            { command: 'yarn', args: ['add', 'envapt'] }
+        ]);
+
+        expect(notice).toContain('yarn add -D seedcord\n');
+        expect(notice).toContain('yarn add envapt');
+    });
+
+    it('returns null when nothing is pending', () => {
+        expect(pendingNotice([])).toBeNull();
+    });
+});
+
 describe('dashboardToggles', () => {
-    it('says nothing for a bot that asked for no privileged intent', () => {
+    it('returns an empty list for a bot that asked for no privileged intent', () => {
         expect(dashboardToggles(['guild-messages', 'reactions'])).toEqual([]);
     });
 
-    it('names the toggle behind each privileged pick', () => {
+    it('shows the toggle behind each privileged pick', () => {
         const lines = dashboardToggles(['message-text', 'members', 'presence']).join('\n');
 
         expect(lines).toContain('Message Content');
@@ -100,15 +125,15 @@ describe('dashboardToggles', () => {
         expect(dashboardToggles(['members']).join('\n')).toContain('https://discord.com/developers/applications');
     });
 
-    it('says nothing on http, which has no intents', () => {
+    it("returns an empty list on http, which doesn't have intents", () => {
         expect(dashboardToggles([])).toEqual([]);
     });
 });
 
 describe('reproducingCommand', () => {
-    it('reads back with no test servers through a shell that drops empty arguments', () => {
+    it('reads back without test servers through a shell that removes empty arguments', () => {
         const command = reproducingCommand({ ...HTTP, token: null }, 'pnpm');
-        // windows powershell 5.1 passes no empty argument to a native program
+        // windows powershell 5.1 doesn't pass an empty argument to a native program
         const [, ...args] = shellWordsAfter('pnpm create', command).filter((word) => word !== '');
 
         expect(parseInput(args)).toMatchObject({ testingGuilds: [], runtime: 'server', token: null });
@@ -132,7 +157,7 @@ describe('reproducingCommand', () => {
         expect(reproducingCommand(GATEWAY, 'pnpm')).toMatch(/create seedcord@\d+\.\d+\.\d+ /);
     });
 
-    it('carries every answer the run used', () => {
+    it('lists every answer that the run used', () => {
         const command = reproducingCommand(GATEWAY, 'pnpm');
 
         expect(command).toContain('my-bot');
@@ -143,7 +168,7 @@ describe('reproducingCommand', () => {
 
     it('answers every step a re-run would ask', () => {
         const command = reproducingCommand(HTTP, 'pnpm');
-        // the directory goes in as the positional argument
+        // the directory is the positional argument
         const flagged = STEPS.filter((step) => step.flag.name !== 'dir' && step.skip?.(HTTP) !== true);
 
         for (const step of flagged) {
@@ -151,7 +176,7 @@ describe('reproducingCommand', () => {
         }
     });
 
-    it('carries a no to install or git as its --no- switch', () => {
+    it('writes a no to install or git as its --no- switch', () => {
         const command = reproducingCommand({ ...HTTP, install: false, git: false }, 'pnpm');
 
         expect(command).toContain('--no-install');
@@ -174,7 +199,7 @@ describe('reproducingCommand', () => {
         expect(words.at(-1)).toBe('--git');
     });
 
-    it('leaves capabilities out on http', () => {
+    it("doesn't include capabilities on http", () => {
         expect(reproducingCommand(HTTP, 'pnpm')).not.toContain('--capabilities');
     });
 
@@ -182,7 +207,7 @@ describe('reproducingCommand', () => {
         expect(reproducingCommand(GATEWAY, 'npm')).toContain(`npm create seedcord@${version} my-bot --`);
     });
 
-    it('leaves the double dash out for every other manager', () => {
+    it("doesn't add the double dash for every other manager", () => {
         expect(reproducingCommand(GATEWAY, 'pnpm')).not.toContain(' -- ');
     });
 });

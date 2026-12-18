@@ -20,9 +20,8 @@ export async function bindSignedEnv(): Promise<Signer> {
 // node binds port 0 to any free port
 export function serverConfig(bot: Partial<HttpServerConfig['bot']> = {}): HttpServerConfig {
     return {
-        bot: { interactions: { path: null }, commands: { path: null }, ...bot },
-        subscribers: { path: null },
-        port: 0
+        bot,
+        server: { port: 0 }
     };
 }
 

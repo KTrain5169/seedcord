@@ -1,79 +1,19 @@
-import { SlashRouteBrand } from '@seedcord/core/internal';
-import { SeedcordErrorCode } from '@seedcord/errors';
-import { SeedcordTypeError } from '@seedcord/errors/internal';
+import { SlashHandler as CoreSlashHandler } from '@seedcord/core/handlers';
+import { HandlerTransport } from '@seedcord/core/internal';
 
-import { InteractionHandler } from '#handlers/interaction/InteractionHandler';
-import { HttpSlashOptions } from '#inputs/HttpSlashOptions';
-import { slashRouteOf } from '#src/dispatch/slashRouteOf';
-
-import type { SlashOptions } from '#inputs/SlashOptions';
+import type { HttpLens } from '#handlers/HttpLens';
 import type { SlashRegistry } from '@seedcord/core';
-import type { APIChatInputApplicationCommandInteraction } from 'discord-api-types/v10';
-import type { Promisable } from 'type-fest';
-
-type SlashMatchArms<Route extends keyof SlashRegistry, Ret> = {
-    [Key in Route]: (options: SlashOptions<Key>) => Promisable<Ret>;
-};
 
 /**
  * Base class for a chat-input (slash) command handler on the HTTP transport.
  *
  * Pass the route from the generated registry as the generic, then read `this.options` for a single
- * command or `this.match` for several. Command authoring stays plain discord.js, `seedcord codegen`
- * reads its `toJSON()` to type these options.
+ * command or `this.match` for several. You build the command with plain discord.js. `seedcord codegen`
+ * reads its `toJSON()` to type these options. Rich kinds resolve from the interaction's `resolved` data.
  *
  * @typeParam Route - One or more route keys from {@link SlashRegistry}, e.g. `'ban'` or `'ban' | 'kick'`.
  */
-export abstract class SlashHandler<
-    Route extends keyof SlashRegistry
-> extends InteractionHandler<APIChatInputApplicationCommandInteraction> {
-    // phantom, never set at runtime.
+export abstract class SlashHandler<Route extends keyof SlashRegistry> extends CoreSlashHandler<Route, HttpLens> {
     /** @internal */
-    declare readonly [SlashRouteBrand]?: Route;
-
-    private resolver?: HttpSlashOptions;
-
-    /**
-     * The typed options for this command's route. Only the getters for kinds this command declares appear.
-     * Each getter's name argument is restricted to that command's options of its kind.
-     *
-     * - A required option drops the null.
-     *
-     * - Choices narrow to their literal union.
-     *
-     * - A channel option declared with `addChannelTypes` narrows to those types.
-     *
-     * Rich kinds resolve from the interaction's `resolved` data.
-     */
-    protected get options(): SlashOptions<Route> {
-        this.resolver ??= new HttpSlashOptions(this.event.data);
-        // SlashOptions is just the registry-typed view over the getters the reader already exposes
-        return this.resolver as SlashOptions<Route>;
-    }
-
-    /**
-     * Run the arm for whichever command fired. Use this only when the handler is registered for several
-     * routes.
-     *
-     * Provide one arm per registered route, keyed by its route string, and each arm receives that route's
-     * own narrowed options. The arms must cover every route in the generic, a missing route or an unknown
-     * key is a compile error.
-     *
-     * @param arms - One handler per registered route, keyed by route string.
-     * @returns The result of the arm that ran.
-     */
-    protected async match<Ret>(arms: SlashMatchArms<Route, Ret>): Promise<Ret> {
-        const route = slashRouteOf(this.event.data);
-        // justified: SlashMatchArms is keyed by Route literals, the Record cast indexes it with the runtime route string.
-        const arm = Object.hasOwn(arms, route)
-            ? (arms as Record<string, (options: SlashOptions<Route>) => Promisable<Ret>>)[route]
-            : undefined;
-        if (!arm)
-            throw new SeedcordTypeError(SeedcordErrorCode.MatchArmMissing, [
-                this.constructor.name,
-                'command route',
-                route
-            ]);
-        return await arm(this.options);
-    }
+    public static override readonly [HandlerTransport] = 'http';
 }

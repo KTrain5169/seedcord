@@ -1,4 +1,4 @@
-import { describe, it, expect, expectTypeOf } from 'vitest';
+import { describe, it, expect, expectTypeOf } from 'vite-plus/test';
 
 import { Plugin } from '#src/Plugin';
 
@@ -12,9 +12,6 @@ class HttpScoped extends Plugin<{ transport: 'http' }> {
     constructor(host: CoreBase) {
         super(host);
     }
-    public init(): Promise<void> {
-        return Promise.resolve();
-    }
     // annotated to the http Core, which fails to compile when the base binds CoreBase
     public peek(): Core {
         return this.core;
@@ -25,36 +22,20 @@ class HttpScoped extends Plugin<{ transport: 'http' }> {
 }
 
 // @ts-expect-error the http base rejects a plugin declaring the other transport
-class WrongTransport extends Plugin<{ transport: 'gateway' }> {
-    public init(): Promise<void> {
-        return Promise.resolve();
-    }
-}
+class WrongTransport extends Plugin<{ transport: 'gateway' }> {}
 void WrongTransport;
 
 // @ts-expect-error a gateway bot provides no http Core for this.core
-class Portable extends Plugin<{ transport: 'any' }> {
-    public init(): Promise<void> {
-        return Promise.resolve();
-    }
-}
+class Portable extends Plugin<{ transport: 'any' }> {}
 void Portable;
 
 // discord posts interactions to both runtimes
-class OnEdge extends Plugin<{ runtime: 'edge' }> {
-    public init(): Promise<void> {
-        return Promise.resolve();
-    }
-}
+class OnEdge extends Plugin<{ runtime: 'edge' }> {}
 void OnEdge;
 
-class Declared extends Plugin<{ transport: 'http' }> {
-    public init(): Promise<void> {
-        return Promise.resolve();
-    }
-}
+class Declared extends Plugin<{ transport: 'http' }> {}
 
-// a plugin that declares nothing should always be scoped to just this base
+// a plugin with an empty declaration should always be scoped to only this base
 expectTypeOf<Plugin>().toEqualTypeOf<Declared>();
 
 describe('the http plugin base', () => {

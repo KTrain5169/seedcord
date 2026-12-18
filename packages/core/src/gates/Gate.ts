@@ -1,10 +1,13 @@
 import type { CoreBase } from '#interfaces/CoreBase';
 import type { DispatchContext } from '#src/dispatch/DispatchContext';
+import type { DispatchOrigin } from '#src/dispatch/DispatchOrigin';
+import type { DispatchMemberValues } from '@seedcord/types';
+import type { Promisable } from 'type-fest';
 
 /**
  * The transport-agnostic gate context, the scalar identity of the acting user resolvable from any
- * transport's payload. Every field except `core` is nullable, since an event or DM may carry no
- * guild or member. Each transport extends it with its own arm. For example, the gateway adds the djs
+ * transport's payload. Every field except `core` is nullable since an event or DM may carry no
+ * guild or member. Each transport extends it with its own context. For example, the gateway adds the djs
  * `user`/`guild`/`member` objects and the live interaction or event payload.
  *
  * @example
@@ -15,18 +18,12 @@ import type { DispatchContext } from '#src/dispatch/DispatchContext';
  * });
  * ```
  */
-export interface GateContextBase {
+export interface GateContextBase extends DispatchOrigin, DispatchMemberValues {
     /** Gates read the config and the rate limiter through it. */
     readonly core: CoreBase;
-    /** The acting user's id, or null on an event that carries none. */
-    readonly userId: string | null;
-    /** The guild id, or null outside a guild. */
-    readonly guildId: string | null;
-    /** The channel id, or null when the source carries none. */
-    readonly channelId: string | null;
     /**
      * The member's role ids without the everyone role, the shape a raw interaction payload
-     * contains. Empty outside a guild or when the source contains none.
+     * contains. Empty outside a guild, or when the event doesn't carry the member's roles.
      */
     readonly memberRoleIds: readonly string[];
     /**
@@ -35,18 +32,8 @@ export interface GateContextBase {
      */
     readonly memberPermissions: bigint | null;
     /**
-     * The bot's permissions in the invoked channel, the wire `app_permissions` value. Null on gateway events.
-     */
-    readonly appPermissions: bigint | null;
-    /**
-     * The handler's own route, as `kind:route` (`slash:daily`, `button:confirm`). A handler registered
-     * on several reports the one this dispatch matched. Null when the handler declares none, which
-     * covers a plain event handler, the unhandled default, and a gate run outside a handler.
-     */
-    readonly declaredRoute: string | null;
-    /**
      * The bag for this dispatch, the same instance the handler and its middleware hold. Every middleware
-     * runs before the first gate. A gate therefore reads what a middleware wrote.
+     * runs before the first gate. A gate can therefore read what a middleware wrote.
      */
     readonly dispatch: DispatchContext;
 }
@@ -69,9 +56,25 @@ export interface GuildPermissionsContext extends GateContextBase {
      */
     readonly memberGuildPermissions: bigint | null;
     /**
-     * The bot's base permission set from the transport's cache. Null when the cached member is unavailable.
+     * The bot's base permission set from the transport's cache. It's `0n` in a guild the bot isn't in. It's null
+     * when the guild is cached but the bot's member isn't.
      */
     readonly appGuildPermissions: bigint | null;
+}
+
+/**
+ * The context an interaction provides on both transports, where Discord always sends the bot's channel
+ * permissions. A gate that requires it doesn't fit any event handler.
+ *
+ * @example
+ * ```ts
+ * // the default channel scope returns a Gate<AppPermissionsContext>
+ * \@Gated(RequireBotPermissions([PermissionFlagsBits.ManageMessages]))
+ * ```
+ */
+export interface AppPermissionsContext extends GateContextBase {
+    /** The bot's permissions in the invoked channel, the wire `app_permissions` value. */
+    readonly appPermissions: bigint;
 }
 
 // phantom brand rejects a bare check function or plain object where a Gate is expected
@@ -79,11 +82,11 @@ declare const GateBrand: unique symbol;
 
 /**
  * A precondition attached to a handler. It refuses by throwing a `Notice` (a reply) or a `Silence`
- * (a drop with no reply), and passes by returning. `Ctx` is the context it requires, so a gate that reads
+ * (no reply), and passes by returning. `Ctx` is the context it requires, so a gate that reads
  * a field absent on a handler's context is rejected at compile time. `Name` is captured as a literal so
- * a mismatch error can name the gate. Build one with {@link defineGate} or {@link defineEffectGate}.
+ * a mismatch error can show the gate's name. Build one with {@link defineGate} or {@link defineEffectGate}.
  *
- * @typeParam Ctx - The context the gate requires. A field missing from it is a compile error.
+ * @typeParam Ctx - The context that the gate requires. A field missing from it is a compile error.
  * @typeParam Name - The gate's literal name, named in a mismatch error.
  *
  * @example
@@ -109,13 +112,12 @@ export interface Gate<Ctx extends GateContextBase = GateContextBase, Name extend
 }
 
 /**
- * A gate that carries a side effect, split so the effect fires only once the gate is the one that
- * let the request through. `check` peeks and refuses, while `commit` applies the effect after the whole
- * gate set passes. {@link Cooldown} is the catalog gate that returns one. Build one with
+ * A gate whose `check` method can refuse a request without applying its side effect. `commit` applies
+ * the effect after every gate passes. {@link Cooldown} is the catalog gate that returns one. Build one with
  * {@link defineEffectGate}.
  *
  * @typeParam Ctx - The context both `check` and `commit` require. A field missing from it fails to compile.
- * @typeParam Name - The gate's literal name, shown when a mismatch error names the gate.
+ * @typeParam Name - The literal name a mismatch error prints.
  *
  * @example
  * ```ts
@@ -145,12 +147,12 @@ export interface EffectGate<Ctx extends GateContextBase = GateContextBase, Name 
 
 /**
  * Builds a {@link Gate} from a check. The check refuses by throwing a Notice or a Silence and passes
- * by returning. The required context is inferred from `ctx`, so annotate it as narrowly as the fields
- * the check reads. No annotation defaults to {@link GateContextBase}, an agnostic gate that fits every
- * handler.
+ * by returning. Annotate `ctx` as narrowly as the fields that the check reads because the required context
+ * is inferred from it. No annotation defaults to {@link GateContextBase}, an agnostic gate that fits
+ * every handler.
  *
  * @typeParam Name - The gate's name, captured as a literal for mismatch errors.
- * @typeParam Ctx - The context the check reads, inferred from the `ctx` annotation.
+ * @typeParam Ctx - The context that the check reads, inferred from the `ctx` annotation.
  *
  * @param name - The gate's name, used in mismatch errors.
  * @param fn - The check, which refuses by throwing a Notice or a Silence and passes by returning.
@@ -178,7 +180,7 @@ export interface EffectGate<Ctx extends GateContextBase = GateContextBase, Name 
  */
 export function defineGate<const Name extends string, Ctx extends GateContextBase = GateContextBase>(
     name: Name,
-    fn: (ctx: Ctx) => void | Promise<void>
+    fn: (ctx: Ctx) => Promisable<void>
 ): Gate<Ctx, Name> {
     return { name, check: async (ctx) => fn(ctx) } as Gate<Ctx, Name>;
 }
@@ -186,10 +188,10 @@ export function defineGate<const Name extends string, Ctx extends GateContextBas
 /**
  * Builds an {@link EffectGate} from a `check` and a `commit`. `check` peeks and refuses by throwing, and
  * `commit` applies the side effect, running only once the whole gate set passes so a later refusal never
- * commits. In an `or`, a refusing arm's queued commit is rolled back. This is how {@link Cooldown} peeks
+ * commits. In an `or`, seedcord rolls back the commit a refusing gate queued. This is how {@link Cooldown} peeks
  * in `check` and charges the slot in `commit`.
  *
- * @typeParam Name - The gate's literal name, used to name a mismatch error.
+ * @typeParam Name - The gate's literal name, which a mismatch error shows.
  * @typeParam Ctx - The context both `check` and `commit` read, inferred from the `ctx` annotation.
  *
  * @param name - The gate's name, used in mismatch errors.
@@ -220,8 +222,8 @@ export function defineGate<const Name extends string, Ctx extends GateContextBas
  */
 export function defineEffectGate<const Name extends string, Ctx extends GateContextBase = GateContextBase>(
     name: Name,
-    check: (ctx: Ctx) => void | Promise<void>,
-    commit: (ctx: Ctx) => void | Promise<void>
+    check: (ctx: Ctx) => Promisable<void>,
+    commit: (ctx: Ctx) => Promisable<void>
 ): EffectGate<Ctx, Name> {
     return {
         name,

@@ -2,7 +2,11 @@ const encoder = new TextEncoder();
 const HEX_RADIX = 16;
 
 function toHex(bytes: ArrayBuffer): string {
-    return [...new Uint8Array(bytes)].map((byte) => byte.toString(HEX_RADIX).padStart(2, '0')).join('');
+    return new Uint8Array(bytes)
+        .values()
+        .map((byte) => byte.toString(HEX_RADIX).padStart(2, '0'))
+        .toArray()
+        .join('');
 }
 
 export interface Signer {
@@ -39,7 +43,7 @@ export async function signedRequest(signer: Signer, payload: string, init: Signe
 }
 
 export async function createSigner(): Promise<Signer> {
-    // justified: @types/node has no CryptoKeyPair global, and generateKey('Ed25519') returns a pair
+    // justified: @types/node doesn't declare a CryptoKeyPair global, and generateKey('Ed25519') returns a pair
     const pair = (await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify'])) as {
         publicKey: CryptoKey;
         privateKey: CryptoKey;

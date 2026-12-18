@@ -1,14 +1,17 @@
-import { DispatchContext, AutocompleteRoute } from '@seedcord/core';
-import { PublishDefault } from '@seedcord/core/internal';
+import { AutocompleteRoute } from '@seedcord/core';
+import { DispatchContext, PublishDefault } from '@seedcord/core/internal';
 import { SeedcordErrorCode } from '@seedcord/errors';
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { HostReader } from '@seedcord/types/internal';
+import { describe, expect, expectTypeOf, it } from 'vite-plus/test';
 
+import { gatewayReader } from '#handlers/gatewayReader';
 import { AutocompleteHandler } from '#handlers/interaction/AutocompleteHandler';
+import { built } from '#tests/utils/built';
 
 import type { Core } from '#interfaces/Core';
 import type { ApplicationCommandOptionChoiceData, AutocompleteInteraction } from 'discord.js';
 
-const dispatch = new DispatchContext('test:probe');
+const dispatch = new DispatchContext('slash', 'probe');
 
 // fixtures for the autocomplete suite, distinct routes from the other interface test files so the registry
 // augmentation does not collide.
@@ -32,10 +35,10 @@ declare module '@seedcord/core' {
     }
 }
 
-// justified: a real Core always carries a bus, respond publishes through it
-const core = { bus: { [PublishDefault]: () => undefined } } as unknown as Core;
+// justified: a real Core always has a bus, respond publishes through it
+const core = { bus: { [PublishDefault]: () => undefined }, [HostReader]: gatewayReader } as unknown as Core;
 
-// the focused getter reads only options.getFocused(true), so a minimal fake is enough.
+// a minimal fake is enough because the focused getter reads only options.getFocused(true).
 function autocomplete(name: string, value: string): AutocompleteInteraction<'cached'> {
     return {
         options: { getFocused: () => ({ name, value, focused: true, type: 3 }) }
@@ -52,7 +55,7 @@ function autocompleteSiblings(focusedName: string, siblings: { limit?: number })
     } as unknown as AutocompleteInteraction<'cached'>;
 }
 
-// match also calls this.event.respond, so capture its choices into a shared array.
+// capture match's choices into a shared array since it also calls this.event.respond.
 function autocompleteRespond(
     name: string,
     value: string,
@@ -86,7 +89,7 @@ class FocusedTypes extends AutocompleteHandler<'search'> {
 }
 void FocusedTypes;
 
-// match branches by focused field, each arm gets the partial value (string) and a respond pinned to the field's kind
+// match branches by focused field, each case gets the partial value (string) and a respond pinned to the field's kind
 class SearchMatch extends AutocompleteHandler<'search'> {
     async execute(): Promise<void> {
         await this.match({
@@ -97,18 +100,23 @@ class SearchMatch extends AutocompleteHandler<'search'> {
             limit: (value, respond) => respond([{ name: value, value: 10 }])
         });
     }
+
+    async runMixed(): Promise<void> {
+        const result = await this.match({ query: () => 'query', limit: () => 1 });
+        expectTypeOf(result).toEqualTypeOf<string | number>();
+    }
 }
 
-// every autocompletable field needs an arm
-class MissingArm extends AutocompleteHandler<'search'> {
+// every autocompletable field needs a case
+class MissingCase extends AutocompleteHandler<'search'> {
     async execute(): Promise<void> {
-        // @ts-expect-error the 'limit' arm is missing.
+        // @ts-expect-error the 'limit' case is missing.
         await this.match({
             query: (value, respond) => respond([{ name: value, value }])
         });
     }
 }
-void MissingArm;
+void MissingCase;
 
 // respond choice values are pinned to the focused field's kind
 class BadRespond extends AutocompleteHandler<'search'> {
@@ -129,10 +137,10 @@ class Siblings extends AutocompleteHandler<'search'> {
         expectTypeOf(this.options.getString('query')).toEqualTypeOf<string | null>();
         expectTypeOf(this.options.getString('category')).toEqualTypeOf<'books' | 'films' | null>();
         expectTypeOf(this.options.getInteger('limit')).toEqualTypeOf<number | null>();
-        // search has no boolean option, so getBoolean is absent
+        // getBoolean is absent because search doesn't declare a boolean option
         // @ts-expect-error getBoolean does not exist when no boolean option is present.
         void this.options.getBoolean;
-        // autocomplete never resolves a user, so a rich getter is never on the view
+        // a rich getter is never on the view. autocomplete never resolves a user
         // @ts-expect-error getUser is not part of the autocomplete options view.
         void this.options.getUser;
         // @ts-expect-error 'ghost' is not a string option on search.
@@ -142,7 +150,7 @@ class Siblings extends AutocompleteHandler<'search'> {
 }
 void Siblings;
 
-// this.route is the firing command, typed as the registered union
+// this.route is the selected command, typed as the registered union
 class RouteTyped extends AutocompleteHandler<'search' | 'find'> {
     async execute(): Promise<void> {
         expectTypeOf(this.route).toEqualTypeOf<'search' | 'find'>();
@@ -151,7 +159,7 @@ class RouteTyped extends AutocompleteHandler<'search' | 'find'> {
 }
 void RouteTyped;
 
-// a multi-command handler's arms span every autocompletable field across both commands
+// a multi-command handler's cases span every autocompletable field across both commands
 class MultiCommand extends AutocompleteHandler<'search' | 'find'> {
     async execute(): Promise<void> {
         await this.match({
@@ -164,7 +172,7 @@ class MultiCommand extends AutocompleteHandler<'search' | 'find'> {
 }
 void MultiCommand;
 
-// the sibling view across commands is the union of their options, an option absent on the firing command reads null
+// the sibling view across commands is the union of their options, an option absent on the selected command reads null
 class UnionSiblings extends AutocompleteHandler<'search' | 'find'> {
     async execute(): Promise<void> {
         expectTypeOf(this.options.getInteger('limit')).toEqualTypeOf<number | null>();
@@ -202,7 +210,7 @@ class DecoratedMulti extends AutocompleteHandler<'search' | 'find'> {
 }
 void DecoratedMulti;
 
-// the handler declares a command the decorator omits
+// the handler declares a command that the decorator omits
 // @ts-expect-error 'find' is in the generic but not listed on the decorator.
 @AutocompleteRoute('search')
 class OmitsCommand extends AutocompleteHandler<'search' | 'find'> {
@@ -212,7 +220,7 @@ class OmitsCommand extends AutocompleteHandler<'search' | 'find'> {
 }
 void OmitsCommand;
 
-// the decorator lists a command the handler does not declare
+// the decorator lists a command that the handler does not declare
 // @ts-expect-error 'find' is listed on the decorator but not in the generic.
 @AutocompleteRoute('search', 'find')
 class ExtraCommand extends AutocompleteHandler<'search'> {
@@ -234,38 +242,38 @@ void UnknownCommand;
 
 describe('AutocompleteHandler', () => {
     it('reads the focused option lazily, typed to the autocompletable union with a string value', () => {
-        const handler = new SearchFocused(autocomplete('query', 'sp'), core, dispatch);
+        const handler = built(SearchFocused, autocomplete('query', 'sp'), core, dispatch);
         expect(handler.read()).toEqual({ name: 'query', value: 'sp' });
     });
 
     it('decodes the focused option once and reuses the cached result', () => {
-        const handler = new SearchFocused(autocomplete('query', 'sp'), core, dispatch);
+        const handler = built(SearchFocused, autocomplete('query', 'sp'), core, dispatch);
         expect(handler.read()).toBe(handler.read());
     });
 
-    it('runs the arm for the focused field with the partial value', async () => {
+    it('runs the case for the focused field with the partial value', async () => {
         const captured: ApplicationCommandOptionChoiceData[] = [];
-        await new SearchMatch(autocompleteRespond('query', 'sp', captured), core, dispatch).execute();
+        await built(SearchMatch, autocompleteRespond('query', 'sp', captured), core, dispatch).execute();
         expect(captured).toEqual([{ name: 'sp', value: 'sp' }]);
     });
 
-    it('throws MatchArmMissing when the focused field has no arm', async () => {
+    it("throws MatchCaseMissing when the focused field doesn't have a case", async () => {
         // a stale-deployed field arrives that the handler does not branch on
-        const handler = new SearchMatch(autocompleteRespond('ghost', 'x', []), core, dispatch);
+        const handler = built(SearchMatch, autocompleteRespond('ghost', 'x', []), core, dispatch);
         await expect(handler.execute()).rejects.toMatchObject({
-            code: SeedcordErrorCode.MatchArmMissing
+            code: SeedcordErrorCode.MatchCaseMissing
         });
     });
 
-    it('throws MatchArmMissing for a prototype-named focused field', async () => {
-        const handler = new SearchMatch(autocompleteRespond('constructor', 'x', []), core, dispatch);
+    it('throws MatchCaseMissing for a prototype-named focused field', async () => {
+        const handler = built(SearchMatch, autocompleteRespond('constructor', 'x', []), core, dispatch);
         await expect(handler.execute()).rejects.toMatchObject({
-            code: SeedcordErrorCode.MatchArmMissing
+            code: SeedcordErrorCode.MatchCaseMissing
         });
     });
 
     it('reads sibling options through the restricted nullable view', () => {
-        expect(new SiblingReader(autocompleteSiblings('query', { limit: 7 }), core, dispatch).readLimit()).toBe(7);
-        expect(new SiblingReader(autocompleteSiblings('query', {}), core, dispatch).readLimit()).toBeNull();
+        expect(built(SiblingReader, autocompleteSiblings('query', { limit: 7 }), core, dispatch).readLimit()).toBe(7);
+        expect(built(SiblingReader, autocompleteSiblings('query', {}), core, dispatch).readLimit()).toBeNull();
     });
 });

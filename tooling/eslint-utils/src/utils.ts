@@ -63,7 +63,7 @@ export function enclosingChainTop<Node extends TSESTree.Node>(node: Node): Node 
     return current;
 }
 
-// collectChain is outermost-first, so the first match is the last call to run
+// the first match is the last call to run because collectChain is outermost-first
 export function lastCall(calls: TSESTree.CallExpression[], name: string): TSESTree.CallExpression | undefined {
     return calls.find((call) => methodName(call) === name);
 }
@@ -92,9 +92,13 @@ export function propertyKeyIs(prop: TSESTree.Property, name: string): boolean {
     return key.value === name;
 }
 
-export function getProperty(node: TSESTree.ObjectExpression, name: string): TSESTree.Property | undefined {
+export function getProperty(
+    node: TSESTree.ObjectExpression,
+    name: string
+): TSESTree.ObjectExpressionProperty | undefined {
     return node.properties.find(
-        (prop): prop is TSESTree.Property => prop.type === AST_NODE_TYPES.Property && propertyKeyIs(prop, name)
+        (prop): prop is TSESTree.ObjectExpressionProperty =>
+            prop.type === AST_NODE_TYPES.Property && propertyKeyIs(prop, name)
     );
 }
 

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { installHint, missingNotice, probeCloudflared } from '#scaffold/cloudflared';
 
@@ -19,11 +19,11 @@ describe('installHint', () => {
 });
 
 describe('missingNotice', () => {
-    it('names the command that needs it', () => {
+    it('shows the command that needs it', () => {
         expect(missingNotice('darwin')).toContain('seedcord dev');
     });
 
-    it('carries the platform install line', () => {
+    it('prints the install line for the platform', () => {
         expect(missingNotice('darwin')).toContain('brew install cloudflared');
         expect(missingNotice('linux')).toContain('https://');
     });

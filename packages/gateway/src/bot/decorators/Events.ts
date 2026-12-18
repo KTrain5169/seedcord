@@ -1,32 +1,8 @@
-import { EventMetadataKey } from '@seedcord/core/internal';
+import { registerEvent } from '@seedcord/core/internal';
 
-import type { EventHandler } from '#handlers/event';
-import type { ValidNonInteractionKeys } from '#src/handlers/interactionTypes';
-import type { EventFrequency } from '@seedcord/types';
-import type { ClientEvents } from 'discord.js';
-import type { Constructor } from 'type-fest';
-
-/** Options accepted by the event registration decorator. */
-export interface RegisterEventOptions {
-    /**
-     * Frequency: 'once' or 'on'.
-     *
-     * @defaultValue `'on'`
-     */
-    readonly frequency?: EventFrequency | undefined;
-}
-
-/** @internal */
-export interface RegisterEventMetadataEntry<EventKey extends keyof ClientEvents> {
-    readonly event: EventKey;
-    readonly frequency: EventFrequency;
-}
-
-/** Tuple describing a single event and optional options. */
-export type EventSpec<EventKey extends ValidNonInteractionKeys> = readonly [
-    event: EventKey,
-    options?: RegisterEventOptions
-];
+import type { GatewayLens } from '#handlers/GatewayLens';
+import type { GatewayEventName } from '#src/handlers/interactionTypes';
+import type { EventSpec } from '@seedcord/core/handlers';
 
 /**
  * Registers an event handler class with one or more Discord.js events.
@@ -35,7 +11,7 @@ export type EventSpec<EventKey extends ValidNonInteractionKeys> = readonly [
  *
  * Supply any number of event tuples. Each tuple can include per event options.
  *
- * @typeParam EventKey - Union of Discord.js ClientEvents keys to register for
+ * @typeParam Defs - The event tuples, each with a Discord.js ClientEvents key
  * @param defs - One or more tuples of [event, options]
  * @decorator
  * @example
@@ -68,21 +44,8 @@ export type EventSpec<EventKey extends ValidNonInteractionKeys> = readonly [
  * }
  * ```
  */
-export function RegisterEvent<const Defs extends readonly EventSpec<ValidNonInteractionKeys>[]>(...defs: Defs) {
-    type EventKey = Defs[number][0];
-
-    // EventHandler is invariant in its Names generic (match puts Names in the arms, a contravariant position), so
-    // this single constraint rejects a handler whose generic and decorator list different events, both directions.
-    return function <HandlerCtor extends Constructor<EventHandler<EventKey>>>(constructor: HandlerCtor): void {
-        const saved = Reflect.getMetadata(EventMetadataKey, constructor) as
-            RegisterEventMetadataEntry<EventKey>[] | undefined;
-        const existing = saved ?? [];
-
-        const entries = defs.map<RegisterEventMetadataEntry<EventKey>>(([event, options]) => ({
-            event,
-            frequency: options?.frequency ?? 'on'
-        }));
-
-        Reflect.defineMetadata(EventMetadataKey, [...existing, ...entries], constructor);
-    };
+export function RegisterEvent<const Defs extends readonly EventSpec<GatewayEventName>[]>(
+    ...defs: Defs
+): ReturnType<typeof registerEvent<GatewayLens, Defs>> {
+    return registerEvent<GatewayLens, Defs>(defs);
 }

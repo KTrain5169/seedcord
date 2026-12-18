@@ -1,4 +1,5 @@
-import { AgentLinks, DOCS, ThemeProvider, TooltipProvider, cn, seedcordJsonLd } from '@seedcord/ui';
+import { PRODUCTION_SITES } from '@seedcord/brand';
+import { AgentLinks, SkipLink, ThemeProvider, TooltipProvider, cn, seedcordJsonLd } from '@seedcord/ui';
 import { FAVICON_SIZE } from '@seedcord/ui/MaterwelonFavicon';
 import { ogPageCardAlt } from '@seedcord/ui/OgCard';
 import { Space_Grotesk } from 'next/font/google';
@@ -8,7 +9,7 @@ import { preconnect } from 'react-dom';
 import './globals.css';
 
 import { Navbar } from '#components/header/Navbar';
-import { HotkeyProvider } from '#components/providers/HotkeyProvider';
+import { CommandPaletteProvider } from '#components/providers/CommandPaletteProvider';
 import { MotionProvider } from '#components/providers/MotionProvider';
 import { CommandPalette } from '#components/search/command-palette';
 import { CARD } from '@seedcord/ui/PageAsset';
@@ -24,8 +25,12 @@ const display = Space_Grotesk({ variable: '--font-display', subsets: ['latin'], 
 const ROOT_CARD = CARD.publicPath('/');
 const ROOT_CARD_ALT = ogPageCardAlt({ pill: 'docs', name: 'Reference', meta: [] });
 
-// next 16.3.8 leaves basePath off icon urls in metadata and off a file-based icon under turbopack
-const ICON = { url: `${DOCS.path}/icon`, type: 'image/png', sizes: `${FAVICON_SIZE.width}x${FAVICON_SIZE.height}` };
+// next 16.3.8 doesn't add basePath to icon urls in metadata or to a file-based icon under turbopack
+const ICON = {
+    url: `${PRODUCTION_SITES.docs.path}/icon`,
+    type: 'image/png',
+    sizes: `${FAVICON_SIZE.width}x${FAVICON_SIZE.height}`
+};
 
 export const metadata: Metadata = {
     metadataBase: new URL(SITE_URL),
@@ -119,21 +124,14 @@ function RootLayout({ children }: RootLayoutProps): ReactNode {
                 <ThemeProvider>
                     <MotionProvider>
                         <TooltipProvider>
-                            <HotkeyProvider>
+                            <CommandPaletteProvider>
                                 <CommandPalette />
-                                <a
-                                    href="#main-content"
-                                    className={cn(
-                                        'fixed top-4 left-6 z-60 -translate-y-20 transform rounded-full bg-(--rind) px-4 py-2 text-sm font-semibold text-black transition focus-visible:translate-y-0'
-                                    )}
-                                >
-                                    Skip to content
-                                </a>
+                                <SkipLink />
                                 <div className={cn('flex min-h-screen flex-col')}>
                                     <Navbar />
                                     <div className={cn('flex-1 pt-(--nav-h)')}>{children}</div>
                                 </div>
-                            </HotkeyProvider>
+                            </CommandPaletteProvider>
                         </TooltipProvider>
                     </MotionProvider>
                 </ThemeProvider>

@@ -1,10 +1,11 @@
+import { PRODUCTION_SITES } from '@seedcord/brand';
 import { PREVIEW_EMOJI, SITE_ACCENT } from '@seedcord/ui/LinkPreview';
 import { readTimeLabel } from '@seedcord/ui/readingTime';
 
 import { BLOG_DESCRIPTION, BLOG_NAME } from '#lib/blog/about';
 import { joinList } from '#lib/blog/summary';
 import { BLOG_PATH, twinPath } from '#lib/blog/paths';
-import { canonicalUrl, CDN_URL, DOCS_URL, GUIDE_URL, REPO_URL, SITE_NAME, SITE_URL } from '#lib/site';
+import { canonicalUrl, CDN_URL, GUIDE_URL, REPO_URL, SITE_NAME, SITE_TAGLINE, SITE_URL } from '#lib/site';
 
 import type { PostSummary } from '#lib/blog/summary';
 import type { PreviewCardProps, PreviewLink } from '@seedcord/ui/LinkPreview';
@@ -14,7 +15,7 @@ const THUMBNAIL = { url: `${CDN_URL}/assets/logo.png`, description: 'the seedcor
 const SITE_LINKS: readonly PreviewLink[] = [
     { emoji: PREVIEW_EMOJI.home, label: 'Home', url: SITE_URL },
     { emoji: PREVIEW_EMOJI.guide, label: 'Guide', url: GUIDE_URL },
-    { emoji: PREVIEW_EMOJI.docs, label: 'Docs', url: DOCS_URL },
+    { emoji: PREVIEW_EMOJI.docs, label: 'Docs', url: PRODUCTION_SITES.docs.url },
     { emoji: PREVIEW_EMOJI.github, label: 'GitHub', url: REPO_URL }
 ];
 
@@ -22,7 +23,7 @@ export const HOME_PREVIEW: PreviewCardProps = {
     accent: SITE_ACCENT.home,
     title: SITE_NAME,
     titleEmoji: PREVIEW_EMOJI.seedcord,
-    body: 'A TypeScript framework for Discord bots, typed end to end.',
+    body: `${SITE_TAGLINE}.`,
     extraText: [
         '- Typed slash options and customIds',
         '- Reusable checks and middleware',

@@ -1,7 +1,8 @@
 import { isSeedcordError, SeedcordErrorCode } from '@seedcord/errors';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
-import { accessorStore, clearStore, guardedAccessor } from '#src/miscellaneous/guarded';
+import { accessorStore, asIfBeforeStartup, clearStore, guardedAccessor } from '#src/miscellaneous/guarded';
+import { requestScope } from '#src/requestScope';
 
 const emptyStore = (): Record<string, string> => accessorStore<string>();
 
@@ -23,6 +24,23 @@ describe('guardedAccessor', () => {
         expect(accessor.Confirm).toBe('yes');
     });
 
+    it('throws for a filled key inside asIfBeforeStartup unless a request reads it, and returns it again outside', async () => {
+        const store = emptyStore();
+        const accessor = guardedAccessor('Emojis', store);
+        store.Confirm = 'yes';
+        const request = { waitUntil: (): void => undefined };
+
+        const [topLevel, fromRequest] = await asIfBeforeStartup(() =>
+            Promise.resolve([
+                unresolved(() => accessor.Confirm),
+                requestScope.run(request, () => unresolved(() => accessor.Confirm))
+            ])
+        );
+
+        expect([topLevel, fromRequest]).toEqual([true, false]);
+        expect(accessor.Confirm).toBe('yes');
+    });
+
     it('throws for an absent key', () => {
         const accessor = guardedAccessor('Emojis', emptyStore());
 
@@ -31,7 +49,7 @@ describe('guardedAccessor', () => {
 
     // a command or emoji can legitimately be named `constructor`
     it('throws for a key inherited from Object.prototype', () => {
-        // a plain store, so Object.prototype is actually in the chain
+        // a plain store puts Object.prototype in the chain
         const accessor = guardedAccessor('Commands', {});
 
         for (const inherited of ['constructor', 'toString', 'valueOf', 'hasOwnProperty']) {

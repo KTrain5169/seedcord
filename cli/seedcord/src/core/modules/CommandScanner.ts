@@ -1,14 +1,17 @@
 import 'reflect-metadata';
 
-import { CommandMetadataKey, isCommandClass } from '@seedcord/core/internal';
+import { CommandMetadataKey, contributedUnits, folderInUse, isCommandClass } from '@seedcord/core/internal';
 import { SeedcordErrorCode, isSeedcordError } from '@seedcord/errors';
 import { SeedcordError, SeedcordTypeError, throwSingleOrAggregate } from '@seedcord/errors/internal';
 import { asError } from '@seedcord/utils/internal';
 import { ApplicationCommandType } from 'discord-api-types/v10';
 
+import { ModuleExports } from './ModuleExports';
+
 import type { ModuleLoader } from '#core/modules/ModuleLoader';
 import type { ProjectFiles } from '#core/project/ProjectFiles';
 import type { CommandCtor, CommandMeta } from '@seedcord/core/internal';
+import type { HostPlugins, SeedcordInstance } from '@seedcord/types/internal';
 import type { RESTPostAPIApplicationCommandsJSONBody } from 'discord-api-types/v10';
 
 interface CommandClassFile {
@@ -58,33 +61,61 @@ function construct({ sourceFile, Command }: CommandClassFile): FoundCommand | Se
 export class CommandScanner {
     constructor(
         private readonly modules: ModuleLoader,
-        private readonly files: ProjectFiles
+        private readonly files: ProjectFiles,
+        private readonly plugins: Pick<SeedcordInstance[typeof HostPlugins], 'prepareCommands' | 'contributions'>
     ) {}
 
-    public async scan(commandsPath: string): Promise<FoundCommand[]> {
+    // undefined for a bot without a commands folder or a contributed command
+    public async scan(commandsPath: string | undefined): Promise<FoundCommand[] | undefined> {
+        const found: CommandClassFile[] = [];
+        const importFailures: unknown[] = [];
+        // a barrel re-exports the same class object. a bot can also re-export what a plugin contributes
+        const seen = new Set<unknown>();
+        if (commandsPath !== undefined) {
+            const folder = this.files.layout.resolve(commandsPath);
+            for await (const commandClass of this.commandClasses(folder, seen, importFailures)) {
+                found.push(commandClass);
+            }
+        }
+        for (const contribution of this.plugins.contributions) {
+            const { source, units } = contributedUnits(contribution, isCommandClass);
+            for (const Command of units) {
+                if (seen.has(Command)) continue;
+                seen.add(Command);
+                found.push({ sourceFile: source, Command });
+            }
+        }
+        if (!folderInUse(commandsPath, found.length)) return undefined;
+
+        const exports = new ModuleExports(this.modules.evaluated());
         const commands: FoundCommand[] = [];
         const problems: unknown[] = [];
-        try {
-            for await (const commandClass of this.commandClasses(this.files.layout.resolve(commandsPath))) {
-                const built = construct(commandClass);
-                if (isSeedcordError(built)) problems.push(built);
-                else commands.push(built);
-            }
-        } catch (error: unknown) {
-            // the walk stops at the first file that fails to import
-            problems.push(error);
+        for (const { sourceFile, Command } of found) {
+            const definingFile = exports.definingExport(Command)?.module.file ?? sourceFile;
+            const built = construct({ sourceFile: definingFile, Command });
+            if (isSeedcordError(built)) problems.push(built);
+            else commands.push(built);
         }
 
-        throwSingleOrAggregate(problems, SeedcordErrorCode.CliProblems);
+        throwSingleOrAggregate([...problems, ...importFailures], SeedcordErrorCode.CliProblems);
+        await this.plugins.prepareCommands(commands.map(({ json }) => json));
         return commands;
     }
 
-    private async *commandClasses(folder: string): AsyncGenerator<CommandClassFile> {
-        const seen = new Set<unknown>();
+    private async *commandClasses(
+        folder: string,
+        seen: Set<unknown>,
+        importFailures: unknown[]
+    ): AsyncGenerator<CommandClassFile> {
         for (const file of await this.files.modulePaths(folder)) {
-            const imported = await this.modules.importModule<Record<string, unknown>>(file);
+            let imported: Record<string, unknown>;
+            try {
+                imported = await this.modules.importModule<Record<string, unknown>>(file);
+            } catch (error: unknown) {
+                importFailures.push(error);
+                continue;
+            }
             for (const exported of Object.values(imported)) {
-                // a barrel re-exports the same class object
                 if (seen.has(exported)) continue;
                 seen.add(exported);
                 // the commands directory holds helpers and constants too

@@ -1,5 +1,217 @@
 # @seedcord/gateway
 
+## 1.0.0-rc.0
+
+### 💥 Major (breaking)
+
+- `subscribers`, `bot.interactions`, `bot.commands`, and a gateway bot's `bot.events` are now optional, and none of them takes `path: null` anymore. Delete `path: null`, and delete the whole key when nothing else is left in it. ([#500](https://github.com/seedcord/seedcord/pull/500))
+
+### ✨ Minor
+
+- Added `core.transport` and `core.runtime`, typed for your bot. On a gateway bot, `core.transport` is `'gateway'` and `core.runtime` is `'server'`. On an http bot, `core.transport` is `'http'` and `core.runtime` is `'server'` or `'edge'`, depending on where it runs. ([`4d75d66`](https://github.com/seedcord/seedcord/commit/4d75d66cec7d9e0638706aeec5f0cf9454ebbe8e))
+- A gateway bot's event handlers now also take `applicationAuthorized` and `applicationDeauthorized`, which Discord posts to your bot's web server when someone installs or removes your app. One handler can take them alongside discord.js events. ([#501](https://github.com/seedcord/seedcord/pull/501))
+- Added the event types for the `aroundRequest`, `aroundRest`, `aroundKv`, and `aroundWork` plugin hooks, like `RestEvent` and `WorkEvent`, so a plugin can import them from its transport package. ([#502](https://github.com/seedcord/seedcord/pull/502))
+
+### 🩹 Patch
+
+#### 📦 Seedcord packages
+
+- `@seedcord/errors` 0.25.1 → 1.0.0-rc.0
+- `@seedcord/core` 0.25.1 → 1.0.0-rc.0
+- `@seedcord/event-emitter` 0.25.1 → 1.0.0-rc.0
+- `@seedcord/utils` 0.25.1 → 1.0.0-rc.0
+- `@seedcord/logger` 0.25.1 → 1.0.0-rc.0
+- `@seedcord/types` 0.25.1 → 1.0.0-rc.0
+- `@seedcord/custom-id` 0.25.1 → 1.0.0-rc.0
+
+## 0.12.0
+
+### ✨ Minor
+
+- Added `D1Driver`, which stores `config.kv` in a Cloudflare D1 database. A collection's `update()` now keeps both changes when two copies of your bot update one record at once through `D1Driver` or another driver that implements `KvVersionedDriver`. It runs your function again on the newer record, so keep that function free of side effects. ([#493](https://github.com/seedcord/seedcord/pull/493))
+- A node bot now exits as soon as its log files are written. It used to wait 3 seconds after every shutdown. ([`a1566f9`](https://github.com/seedcord/seedcord/commit/a1566f96deb0b954caac2e0ce5e0ae03d673e238))
+- Gateway handlers now have `this.api`, the typed REST client from `@discordjs/core` that http handlers already had. ([#485](https://github.com/seedcord/seedcord/pull/485))
+- `seedcord dev` now hot reloads a plugin that your bot file attaches when you save the plugin's file or one of its imports. It disposes the running plugin and starts the saved class with the arguments you passed to `attach()`. ([#480](https://github.com/seedcord/seedcord/pull/480))
+- Plugins now have a `contributes` field for the commands, handlers, and other classes that the plugin ships. When a bot attaches the plugin, it loads those classes, except any built for the other transport. Inside one of those classes, call `Plugin.of(this)` to get the plugin instance, whatever key the bot attached it under. `Subscriber` now has a public `core` so a subscriber can call `Plugin.of(this)` too. ([#484](https://github.com/seedcord/seedcord/pull/484))
+- A plugin for both transports can now ship one `SlashHandler` for its command. Gateway and http bots both load a handler that extends a base from the new `@seedcord/core/handlers` entry. `@Gated` now comes from `@seedcord/core` and works on those handlers too. ([#485](https://github.com/seedcord/seedcord/pull/485))
+- Added `waitUntil()`, which keeps the request open until a promise settles. If the promise rejects while the bot runs, seedcord publishes the error as `unknownException`. seedcord now also keeps the request open for a Discord call that you don't await. ([#491](https://github.com/seedcord/seedcord/pull/491))
+- Your bot can now serve web pages built with Vite, under `seedcord dev` and after `seedcord build`. The pages go in a `client/` folder beside `seedcord.config.ts`, and each `index.html` in it is a page. ([#481](https://github.com/seedcord/seedcord/pull/481))
+
+### 🩹 Patch
+
+- Fixed a node bot that waited 5 extra seconds to shut down when a plugin's `fetch()` had returned a server-sent events stream. ([`823abcc`](https://github.com/seedcord/seedcord/commit/823abccb7b3b731b3cbc7636dcb8c8081ae36d1f))
+- Updated the license year to 2027 and added credits to the README. ([`4a1637a`](https://github.com/seedcord/seedcord/commit/4a1637a132fa7559cb0582437af284e60dfabf7b))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/types` 0.17.0 → 0.18.0
+- `@seedcord/logger` 0.7.0 → 0.8.0
+- `@seedcord/errors` 0.16.1 → 0.17.0
+- `@seedcord/core` 0.14.1 → 0.15.0
+- `@seedcord/custom-id` 0.3.2 → 0.3.3
+- `@seedcord/event-emitter` 0.2.2 → 0.2.3
+- `@seedcord/utils` 0.10.0 → 0.10.1
+
+## 0.11.1
+
+### 🩹 Patch
+
+#### 📦 Seedcord packages
+
+- `@seedcord/core` 0.14.0 → 0.14.1
+
+## 0.11.0
+
+### 💥 Breaking
+
+- Fixed an error card posting publicly after `defer({ ephemeral: false })`. When a `send()` or `followUp()` passes a different `ephemeral` than the defer, seedcord now deletes the placeholder and sends a new message with that value. ([`3cfdb6d`](https://github.com/seedcord/seedcord/commit/3cfdb6d6ac81409786146a6a4d440040bd47c7ac))
+- Your bot now reads the `emojis` folder beside `seedcord.config.ts` when it starts, and stops if a file in it isn't uploaded to your application. If you already keep other files in a folder with that name, move them, or point `emojis.dir` in `seedcord.config.ts` at an empty folder. ([#474](https://github.com/seedcord/seedcord/pull/474))
+- A gateway bot now has the `port` and `fetch()` members that an http bot already had, and every bot has the new `url`. Rename any plugin attached under one of those keys. ([#472](https://github.com/seedcord/seedcord/pull/472))
+- seedcord doesn't log on a `health` channel anymore. The bot's web server logs on a new `server` channel, so rename any plugin attached under the key `server`. ([#472](https://github.com/seedcord/seedcord/pull/472))
+- Fixed a second `send()` after `defer()` replacing the first one. The first call fills the placeholder, and every `send()` after it now sends a new message, the same as after `reply()`. ([`3cfdb6d`](https://github.com/seedcord/seedcord/commit/3cfdb6d6ac81409786146a6a4d440040bd47c7ac))
+- `port` and `healthCheck` are now one `server` block on gateway and node http bots, like `server: { port: 8080, health: '/healthz' }`. `healthCheck: false` becomes `server: { health: false }`, and `port: false` becomes `server: { port: false }`. A gateway bot's server now listens on port 3000 by default, where it used 6967. ([#472](https://github.com/seedcord/seedcord/pull/472))
+- A command or button without a handler now replies "This doesn't do anything right now." To send your own reply, pass a handler class as `interactions.unhandled` in your config, and it can read `this.t` like any other handler. ([`26be090`](https://github.com/seedcord/seedcord/commit/26be0906bb63c31635b98b6dc231df94bb35a900))
+
+### ✨ Minor
+
+- Added `core.url`, which gives a plugin the address people reach the bot at, from the new `server.url` config key. Under `seedcord dev`, a bot without `server.url` gets its localhost address, and an http bot whose `dev.tunnel` is a URL gets that URL. ([#472](https://github.com/seedcord/seedcord/pull/472))
+- Added `seedcord emojis` to upload the images in an `emojis` folder beside `seedcord.config.ts` to your application, and to list, download and delete the emojis already there. Each file becomes a typed `Emojis` key, like `Emojis.PartyParrot` for `party_parrot.png`, without a `bot.emojis` entry. Set `emojis.dir` in the config to keep the folder somewhere else. ([#474](https://github.com/seedcord/seedcord/pull/474))
+- Added `interactionDispatching`, which the bus publishes when an interaction dispatch starts. `unhandledInteractionError` now includes the `interactionId`, and `unhandledEventError` now includes the event `name`. ([#469](https://github.com/seedcord/seedcord/pull/469))
+- Added `bot.interactions.ephemeral`. Set it to `false` to make replies public by default. ([#459](https://github.com/seedcord/seedcord/pull/459), thanks [@camdzic](https://github.com/camdzic))
+- A plugin can now set `dispatchMembers`, an object of functions that seedcord runs once for each interaction or event. Each result becomes `this.<name>` on handlers and middleware, and as `ctx.<name>` in gates and `Notice.render`. ([#456](https://github.com/seedcord/seedcord/pull/456))
+- Plugins can now answer web requests with a `fetch(request)` method, like a webhook from another service. seedcord calls each plugin's `fetch` in attach order before the interactions engine. A gateway bot serves those routes on the same server as its health path. ([#472](https://github.com/seedcord/seedcord/pull/472))
+
+### 🩹 Patch
+
+- Fixed `ctx.guild` and `ctx.channelId` being null in an event gate when someone reacts to a message or joins a voice channel in a guild. ([#456](https://github.com/seedcord/seedcord/pull/456))
+- Fixed three checks on a gateway bot that missed Discord's errors because discord.js loads a different build of `@discordjs/rest` than seedcord does. A deleted log webhook now stops startup with `ConfigWebhookNotFound`, a refused command deploy points at the token or the command fields, and error reports show the interaction's timestamps. ([`9c7fb58`](https://github.com/seedcord/seedcord/commit/9c7fb583b077c0e7bddaabd07969597b250b3517))
+- Fixed a gateway bot shutting down while a bus subscriber or a log sink was still running after its handler returned. A graceful shutdown now waits for them, up to the drain window. ([#472](https://github.com/seedcord/seedcord/pull/472))
+- Fixed `EventHandler<'interactionCreate'>` and `EventMiddleware<'interactionCreate'>` compiling. Both are now type errors. ([#453](https://github.com/seedcord/seedcord/pull/453))
+- Reworded error messages, CLI output, and TSDoc in plainer English. ([#449](https://github.com/seedcord/seedcord/pull/449))
+- `responseAttempted` now includes a `body` with what the write sent, like the components of a reply or the modal from `showModal`, so a subscriber can log what Discord rejected. ([#469](https://github.com/seedcord/seedcord/pull/469))
+- The health path now answers 503 while the bot starts and again once shutdown starts, and a gateway bot opens its server when the Ready phase begins. The bot's own server now answers a request body over 1 MiB with a 413. ([#472](https://github.com/seedcord/seedcord/pull/472))
+- Replaced hand-written types and helpers with the ones from `type-fest` and `es-toolkit`. ([#453](https://github.com/seedcord/seedcord/pull/453))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/core` 0.14.0-next.1 → 0.14.0
+- `@seedcord/errors` 0.16.0-next.1 → 0.16.0
+- `@seedcord/utils` 0.10.0-next.1 → 0.10.0
+- `@seedcord/types` 0.17.0-next.1 → 0.17.0
+- `@seedcord/logger` 0.7.0-next.1 → 0.7.0
+- `@seedcord/custom-id` 0.3.2-next.0 → 0.3.2
+- `@seedcord/event-emitter` 0.2.2-next.0 → 0.2.2
+
+## 0.10.0
+
+### 💥 Breaking
+
+- `HmrModuleHandler` is now `FolderExports`, exported from `@seedcord/core` and both transport packages, and `@seedcord/core/hmr` has been removed. Its `load()` replaces the startup loop you wrote with `importFiles` and `trackHandler()`, so your plugin's `init()` becomes one call. Each instance covers one folder, and `unregister` receives only the class since `getArtifacts` no longer exists. ([#444](https://github.com/seedcord/seedcord/pull/444))
+
+### 🩹 Patch
+
+#### 📦 Seedcord packages
+
+- `@seedcord/core` 0.12.1 → 0.13.0
+- `@seedcord/types` 0.16.1 → 0.16.2
+- `@seedcord/logger` 0.6.0 → 0.6.1
+- `@seedcord/event-emitter` 0.2.0 → 0.2.1
+- `@seedcord/errors` 0.15.0 → 0.15.1
+- `@seedcord/utils` 0.9.1 → 0.9.2
+
+## 0.9.0
+
+### 💥 Breaking
+
+- Fixed `Cannot properly serialize component type: undefined` when your bot and seedcord resolved different versions of `@discordjs/builders`. It's now a peer dependency, so seedcord uses your bot's copy. On Yarn, add it to your bot's dependencies. ([#438](https://github.com/seedcord/seedcord/pull/438))
+- Fixed `StaleCustomId` on every click of the second component when a handler lists two customIds with the same prefix. Every route decorator now throws `DecoratorDuplicateKey` for a repeated route or prefix when the file loads. ([#437](https://github.com/seedcord/seedcord/pull/437))
+- Read an event middleware's event name from `this.route` now, in place of `this.eventName`. Event handlers and interaction middleware now have `this.route` too, the same as interaction handlers. ([#437](https://github.com/seedcord/seedcord/pull/437))
+- The handlers registered on one event now run at the same time. If one handler reads something another handler writes on the same event, it can now get the old value, for example a rank-role handler reading the XP a leveling handler adds. Move steps that depend on each other into one handler. ([#430](https://github.com/seedcord/seedcord/pull/430))
+- Slash, context-menu, and component handlers now have a readonly `route` for the selected command's path, command name, or custom-ID prefix. It replaces `commandName` on context-menu handlers. Read the dispatch identifier from `this.dispatch.routeId` now, since handlers no longer have `routeId`. ([#422](https://github.com/seedcord/seedcord/pull/422))
+- Read a gate's route from `ctx.dispatch.declaredRoute` now, since `ctx.declaredRoute` no longer exists. ([#437](https://github.com/seedcord/seedcord/pull/437))
+- `HmrModuleHandler` now takes `handlers: { dir, is, register, unregister, getArtifacts }` and `middlewares: { dir, is, register, unregister }` instead of flat options like `handlersDir` and `isHandler`. Upgrade your plugins if you use this. Also bump official plugin versions that you're using. ([#438](https://github.com/seedcord/seedcord/pull/438))
+- `config.store` is now `config.kv`, and your handlers and plugins read it through `core.kv` and `this.kv`. Leave it out to keep everything in memory, or pass a `KeyvDriver`, an `UnstorageDriver`, or your own driver. Import `buildKey` from your transport package, and rename any plugin attached as `kv`. ([#429](https://github.com/seedcord/seedcord/pull/429))
+- Plugin `init()`, `ready()`, `dispose()` and `onHmr()`, handler `execute()`, and middleware `after()` can now return without a promise. Code that calls one of them directly and chains `.then()` must `await` it or wrap it in `Promise.resolve()`. ([#424](https://github.com/seedcord/seedcord/pull/424), thanks [@lunaradev1](https://github.com/lunaradev1))
+- `Paginator` now sends an ephemeral first page by default, where it used to post a public message that anyone could click through. Pass `ephemeral: false` to keep a public list. ([#440](https://github.com/seedcord/seedcord/pull/440))
+- `checkPermissions` and `checkBotPermissions` now take one options object, like `checkPermissions({ for: member, in: channel, scope })`. `hasPermsToAssign` no longer takes a bare `Role`, and its options now read `{ role, higher, managed, missing }` where they read `{ targetRole, noticeOverrides }`. ([#432](https://github.com/seedcord/seedcord/pull/432))
+- The override options on every gate and permission helper now take a `Notice` class for seedcord to construct with that refusal's data, like the missing permission names or a cooldown's `resetAt`. Write a small class where you passed `{ message }`, a `Notice` instance, or Cooldown's functions. `missingNotice` and `dangerousNotice` became one `notice` that also covers `inverse`. ([#432](https://github.com/seedcord/seedcord/pull/432))
+- Fixed a handler running twice on each event when `@RegisterEvent` lists that event twice. `@RegisterEvent` now throws `DecoratorDuplicateKey` when the file loads. ([#437](https://github.com/seedcord/seedcord/pull/437))
+- `@Subscribe` now takes one `[key, options?]` tuple per key, the same shape as `@RegisterEvent`. Change `@Subscribe('levelUp', { frequency: 'once' })` to `@Subscribe(['levelUp', { frequency: 'once' }])`. One subscriber can now list several keys, branch on the published one with `this.match`, and read it from `this.key`. ([#437](https://github.com/seedcord/seedcord/pull/437))
+- A permission check on a bot whose own member isn't cached now throws `CoreBotMemberMissing`, where it used to refuse as if every permission were missing. `RequireBotPermissions` without `in: 'guild'` no longer compiles on an event handler, where it used to refuse every event. ([#432](https://github.com/seedcord/seedcord/pull/432))
+
+### ✨ Minor
+
+- Added the `REST` type to both transports and the `API` type to `@seedcord/http`, for helpers that take `core.rest` or `this.api`. ([#438](https://github.com/seedcord/seedcord/pull/438))
+- `this.match()` now resolves to the union of what its cases return, so cases can return different types. A named case map with an extra key no longer compiles, unless you pass `Ret`. With `this.match<Ret>()`, each case must still return `Ret`. ([#438](https://github.com/seedcord/seedcord/pull/438))
+- Added the `MentionPrefix` gate. A message handler behind it runs only for a message that starts with a mention of the bot, like `@bot ping`. ([#432](https://github.com/seedcord/seedcord/pull/432))
+- Plugins can now define `codegen()`, and `seedcord codegen` writes what it returns into `seedcord-gen.ts`. A plugin reads that back with `Generated<typeof ThePlugin>`, keyed by its `static readonly id`. ([#426](https://github.com/seedcord/seedcord/pull/426))
+- Interaction handlers and middleware now have `this.user`, the user who sent the interaction. On http it reads `member.user` in a guild, where `this.event.user` is undefined. ([#437](https://github.com/seedcord/seedcord/pull/437))
+
+### 🩹 Patch
+
+- Fixed an autocomplete handler that throws a `Silence` or an ignored API code leaving Discord without a response. seedcord now sends empty choices on a fault if the handler hasn't responded yet. ([#437](https://github.com/seedcord/seedcord/pull/437))
+- Reworded error messages and log lines that joined their parts with the wrong word or read two ways. ([`6f71a86`](https://github.com/seedcord/seedcord/commit/6f71a868e39df8cff3b857688544404113d46596))
+- Fixed the compile error for a gate attached to a handler it doesn't fit. A gate typed with `InteractionGateContext` now prints one message, like `needs a handler of kind Slash, but this handler's kind is Button`, where it printed one per interaction kind and one of them read "requires a an interaction handler". ([#432](https://github.com/seedcord/seedcord/pull/432))
+- Fixed a handler reading `Emojis` before startup filled it, when an interaction or event arrived right after login. Handlers now start in the Ready phase, and anything that arrived during Login is dispatched once Ready is complete. ([`f2cb9a9`](https://github.com/seedcord/seedcord/commit/f2cb9a9e1897fda0c49445a65fdb35fa8f707a8a))
+- Both transports now log handler faults on the `errors` channel as `Faults`. http used to log them on `interactions` as `Dispatcher`, and gateway labelled some of them `ErrorsHandling`. ([#437](https://github.com/seedcord/seedcord/pull/437))
+- Fixed a `Notice` whose `render()` throws leaving the user with no reply. The user now gets the default fault card on both transports. ([#437](https://github.com/seedcord/seedcord/pull/437))
+- Fixed `IgnoreBots` letting a bot's message edit through when `Partials.Message` is on and discord.js hadn't cached the old message. ([#432](https://github.com/seedcord/seedcord/pull/432))
+- Fixed a refused Discord login, like a bad token or disallowed intents, waiting out the 10 second startup timeout. Startup now fails right away with Discord's reason. ([`162704a`](https://github.com/seedcord/seedcord/commit/162704a1437313575b54f09059e9e9d5b84441bf))
+- Fixed a class registered with two `once` events, like `guildMemberAdd` and `guildMemberUpdate`, running only whichever fired first. ([#430](https://github.com/seedcord/seedcord/pull/430))
+- Fixed a `this.match()` case for a guild-only route getting wide types like `Role | APIRole` when another route on the same `SlashHandler` works in DMs. A `Cache` that you write on the class applies to every case, unless it equals the default that seedcord computes. ([#438](https://github.com/seedcord/seedcord/pull/438))
+- Fixed routine request and dispatch details appearing at `debug` instead of `trace`. ([#423](https://github.com/seedcord/seedcord/pull/423))
+- Fixed the `type-fest` types in the published declarations failing to resolve, since each package listed `type-fest` only as a dev dependency. ([`50db882`](https://github.com/seedcord/seedcord/commit/50db8827aca008f874bf60e5796a696c894056cc))
+- Fixed unexpected autocomplete recovery failures and compiler diagnostics being logged at `debug` instead of `error`. ([#423](https://github.com/seedcord/seedcord/pull/423))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/core` 0.12.0-next.3 → 0.12.0
+- `@seedcord/errors` 0.15.0-next.3 → 0.15.0
+- `@seedcord/utils` 0.9.1-next.1 → 0.9.1
+- `@seedcord/custom-id` 0.3.1-next.1 → 0.3.1
+- `@seedcord/logger` 0.6.0-next.1 → 0.6.0
+- `@seedcord/types` 0.16.0-next.1 → 0.16.0
+
+## 0.8.0
+
+### 💥 Breaking
+
+- Requires Node 24.22.1+ on 24.x or Node 26.12.1+ for the October 2026 security fixes. ([`cc7930b`](https://github.com/seedcord/seedcord/commit/cc7930b810b17be66cff49c6cd793b199ef752a3))
+- A relative folder path in the bot config, a plugin's `dir`, Kysely's migrations folder, and a folder passed to `importFiles` now resolve against `root` from `seedcord.config.ts`. With `root: './src'`, write `interactions: { path: './handlers' }` where you wrote `'./src/handlers'`. Outside `seedcord dev` and the built output, like in a test or a `tsx` run, a relative path now throws `CoreDirectoryRootUnknown` while an absolute path like `resolve(import.meta.dirname, './handlers')` works as before. ([#382](https://github.com/seedcord/seedcord/pull/382))
+- seedcord now needs envapt ≥9.2. Run `pnpm add envapt@latest`, then update your own envapt reads with the [v8 to v9 migration guide](https://envapt.materwelon.dev/docs/migration-v8-to-v9/). ([`99e7d64`](https://github.com/seedcord/seedcord/commit/99e7d6400b19af6db55548fd02c41ac1eb9b1737))
+- A mistake in your own code or command line now throws `SeedcordTypeError`, like two handlers on one route or a bad CLI flag. A zero `Cooldown` and other numbers out of range get `SeedcordRangeError`. An env var with a bad value is reported as a plain `SeedcordError`. ([#397](https://github.com/seedcord/seedcord/pull/397))
+- Error codes that cover the same failure are now merged, like the five match-arm codes into `MatchArmMissing`, and the codes of removed features, like `CliBootstrapWriteFailed`, are gone. Many of the rest have a new number, and some old numbers now belong to a different code. Match on the `SeedcordErrorCode` member and never on the raw number. ([#397](https://github.com/seedcord/seedcord/pull/397))
+
+### ✨ Minor
+
+- A built bot now reads its `.env` files from the folder that holds `seedcord.config.ts`, whichever folder you start it from. A bun binary, or a build copied away from its `seedcord.config.ts`, reads them from the folder you start it in. `bot.ts` no longer needs `Envapter.baseDir = resolve(import.meta.dirname, '..')`, though a `baseDir` you set there still wins. ([#403](https://github.com/seedcord/seedcord/pull/403))
+- Removed the `runtime` field from the bot config. Delete it from your config, and write `Seedcord` where you wrote `Seedcord<HttpServerConfig>`. ([#363](https://github.com/seedcord/seedcord/pull/363))
+- The gateway and node http `Seedcord` now work with `await using`. When the block ends, the bot runs its shutdown without calling `process.exit`. ([#364](https://github.com/seedcord/seedcord/pull/364))
+- `@seedcord/gateway` and `@seedcord/http` now export `HmrModuleHandler`, so a plugin in your bot's own code can import it without depending on `@seedcord/core`. ([#413](https://github.com/seedcord/seedcord/pull/413))
+- Added `readFiles` for bots and plugins that read json, markdown, images, or other non-code files from a folder that `files` in `seedcord.config.ts` lists, in dev and in a built bot alike. Each file comes back as a `Buffer`, and `bytes.toString()` turns a text file into a string. `@seedcord/gateway` and `@seedcord/http` now export `readFiles` and `importFiles` too (#410). ([#358](https://github.com/seedcord/seedcord/pull/358))
+
+### 🩹 Patch
+
+- Fixed `attach` rejecting a free key like `token` as already taken, as in `seedcord.attach('token', MyPlugin)` on an http bot. ([#362](https://github.com/seedcord/seedcord/pull/362))
+- Fixed a bot failing to start when Discord held its command deploy longer than 10 seconds, like on a third restart within a minute. Startup now gives the deploy up to 75 seconds for Discord's rate limit to reset, and logs how long Discord makes it wait. ([#389](https://github.com/seedcord/seedcord/pull/389))
+- An unknown fault now prints its whole stack in your terminal, since `errors.errorStack` defaults to `true`. Set `errorStack: false` for the one-line log. ([`2443eb9`](https://github.com/seedcord/seedcord/commit/2443eb9813945fcd8fd387411df7330676a2330e))
+- Handler, middleware, command, subscriber, and service folders now load their files sorted by path. ([#358](https://github.com/seedcord/seedcord/pull/358))
+- Fixed a gateway bot answering its health path before every plugin's `ready()` finished. The health server now opens once startup is done. ([#416](https://github.com/seedcord/seedcord/pull/416))
+- Fixed `seedcord codegen`, `seedcord build`, and `seedcord commands` each writing a log file under `logs/` in development. A bot now applies its `logger` config, along with the default log file, when `start()` runs. ([`b3d661a`](https://github.com/seedcord/seedcord/commit/b3d661a9ff02ab15c3b40aaea5dd786c79d9bc9c))
+- `attach` now throws `CorePluginScopeMismatch` when a plugin's transport or runtime differs from the bot's, even when a cast or plain JS gets past the types. A plugin that narrows either one, like `Plugin<{ runtime: 'server' }>`, now has to pass the same value to `super()`, for example `super(host, { runtime: 'server' })`. ([#363](https://github.com/seedcord/seedcord/pull/363))
+- Fixed a bot that failed to start still deploying its commands later, once Discord's rate limit cleared. ([#389](https://github.com/seedcord/seedcord/pull/389))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/core` 0.11.0-next.0 → 0.11.0
+- `@seedcord/custom-id` 0.3.0-next.0 → 0.3.0
+- `@seedcord/errors` 0.14.0-next.0 → 0.14.0
+- `@seedcord/event-emitter` 0.1.9-next.0 → 0.2.0
+- `@seedcord/logger` 0.5.0-next.1 → 0.5.0
+- `@seedcord/rate-limiter` 0.1.13-next.0 → 0.2.0
+- `@seedcord/types` 0.15.0-next.0 → 0.15.0
+- `@seedcord/utils` 0.9.0-next.1 → 0.9.0
+
 ## 0.7.5
 
 ### 🩹 Patch

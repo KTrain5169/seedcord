@@ -2,7 +2,7 @@ import { mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { gitPlanFrom, probeGit } from '#scaffold/git';
 
@@ -37,13 +37,13 @@ describe('gitPlanFrom', () => {
         expect(plan.notice).toBeNull();
     });
 
-    it('keeps the git name even when init is off, since the config reads it', () => {
+    it('keeps the git name even when init is off since the config reads it', () => {
         const plan = gitPlanFrom(PRESENT, false);
 
         expect(plan.developerUsername).toBe('dhruv');
     });
 
-    it('names the knock-on when git is absent', () => {
+    it('explains what breaks when git is absent', () => {
         const plan = gitPlanFrom({ installed: false, insideRepo: false, userName: null }, true);
 
         expect(plan.init).toBe(false);
@@ -51,7 +51,7 @@ describe('gitPlanFrom', () => {
         expect(plan.notice).toContain('the developer');
     });
 
-    it('falls back to the placeholder when git has no name set', () => {
+    it('falls back to the placeholder when git has an unset name', () => {
         const plan = gitPlanFrom({ ...PRESENT, userName: null }, true);
 
         expect(plan.init).toBe(true);

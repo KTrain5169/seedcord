@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { twoslashBlock } from '#lib/twoslash';
 
@@ -35,12 +36,12 @@ describe('the twoslash transformer', () => {
             )
         );
 
-        // shiki owns the theme classes between these two
+        // only shiki writes the theme classes between these two
         expect(html).toMatch(/<pre class="[^"]*\bshiki\b[^"]*\btwoslash\b/);
         expect(html).not.toContain('twoslash-error-line');
     });
 
-    it('names an undeclared error instead of falling back to plain text', async () => {
+    it('reports an undeclared error in place of plain text', async () => {
         await expect(render('const count: number = "twelve";')).rejects.toThrow('not marked as being expected: 2322');
     });
 
@@ -49,6 +50,21 @@ describe('the twoslash transformer', () => {
 
         // count starts at 6 and runs 5 wide
         expect(html).toContain('--ts-col:8.5');
+    });
+
+    it('puts the caret on the first line of a multi-line error', async () => {
+        const html = await render(
+            sample(
+                '// @errors: 2345',
+                'declare function double(n: number): number;',
+                'double({',
+                '    value: 12',
+                '});'
+            )
+        );
+
+        // the argument starts at 7, and its first line ends at 8
+        expect(html).toContain('--ts-col:7.5');
     });
 
     it('renders a type query as a line', async () => {
@@ -109,7 +125,7 @@ describe('the twoslash transformer', () => {
         await expect(render(source, 'tsx')).rejects.toThrow('not marked as being expected');
     });
 
-    it('carries the type on a hovered token, without its tsdoc', async () => {
+    it('shows only the type on a hovered token, without its tsdoc', async () => {
         const html = await render("const routes = ['ping'] as const;");
 
         expect(html).toContain('twoslash-hover');
@@ -126,7 +142,7 @@ describe('the twoslash transformer', () => {
         expect(second).not.toContain("Type 'string' is not assignable to type 'number'.");
     });
 
-    it('stays out of the way when the fence carries no flag', async () => {
+    it("doesn't change an unflagged fence", async () => {
         const { html } = await twoslashBlock('const count = 12;', 'ts', 'off');
 
         expect(html).not.toContain('twoslash');
@@ -139,7 +155,7 @@ describe('the twoslash transformer', () => {
             return html ?? '';
         }
 
-        it('names an undeclared error', async () => {
+        it('reports an undeclared error', async () => {
             await expect(checked('const count: number = "twelve";')).rejects.toThrow(
                 'not marked as being expected: 2322'
             );
@@ -166,7 +182,7 @@ describe('the twoslash transformer', () => {
         });
     });
 
-    it('hands the copy button a sample with no twoslash notation', async () => {
+    it('hands the copy button a sample without twoslash notation', async () => {
         const { text } = await twoslashBlock(
             sample('// @errors: 2322', 'const count: number = "twelve";'),
             'ts',
@@ -253,7 +269,7 @@ describe('the twoslash transformer', () => {
                 )
             );
 
-            // once the 8 spaces are gone the 9-wide argument starts at 24
+            // with the 8 spaces removed, the 9-wide argument starts at 24
             expect(html).toContain('--ts-col:28.5');
         });
     });

@@ -1,33 +1,28 @@
 {
     "name": "seedcord",
-    "type": "module",
-    "version": "0.21.5",
-    "engines": {
-        "node": ">=24.11",
-        "bun": ">=1.4.2"
-    },
+    "version": "1.0.0-rc.0",
     "description": "The seedcord CLI. Dev server, build, and codegen for a typed Discord bot.",
     "keywords": [
+        "cli",
+        "codegen",
         "discord",
         "discord-bot",
-        "seedcord",
-        "cli",
         "hmr",
-        "codegen"
+        "seedcord"
     ],
-    "bin": {
-        "seedcord": "./bin/seedcord.mjs"
-    },
+    "homepage": "https://seedcord.org",
+    "bugs": "https://github.com/seedcord/seedcord/issues",
+    "license": "Apache-2.0",
+    "author": "Dhruv <materwelondhruv@gmail.com> (https://materwelon.dev)",
     "repository": {
         "type": "git",
         "url": "https://github.com/seedcord/seedcord.git",
         "directory": "cli/seedcord"
     },
-    "homepage": "https://seedcord.org",
-    "bugs": "https://github.com/seedcord/seedcord/issues",
-    "license": "Apache-2.0",
-    "author": "Dhruv <materwelondhruv@gmail.com> (https://materwelon.dev)",
     "funding": "https://github.com/sponsors/materwelonDhruv",
+    "bin": {
+        "seedcord": "./bin/seedcord.mjs"
+    },
     "files": [
         "bin",
         "dist",
@@ -35,6 +30,7 @@
         "README.md",
         "LICENSE"
     ],
+    "type": "module",
     "types": "./dist/index.d.mts",
     "exports": {
         ".": {
@@ -48,36 +44,26 @@
             }
         }
     },
+    "publishConfig": {
+        "access": "public",
+        "provenance": true
+    },
     "scripts": {
-        "dev": "tsx src/cli.ts",
-        "preview": "tsx playground/preview.tsx",
-        "preview:prompts": "tsx playground/prompts.ts",
-        "build": "tsdown",
+        "dev": "vpx src/cli.ts",
+        "preview": "vpx playground/preview.tsx",
+        "preview:prompts": "vpx playground/prompts.ts",
+        "build": "vp pack",
         "clean": "rm -rf dist",
-        "lint": "eslint '**/*.{ts,tsx}' 'bin/**/*.mjs' --cache --no-error-on-unmatched-pattern",
-        "lint:fix": "eslint '**/*.{ts,tsx}' 'bin/**/*.mjs' --fix --cache --no-error-on-unmatched-pattern",
-        "fmt": "prettier --write '**/*.{ts,tsx,json,md}' 'bin/**/*.mjs' --cache --no-error-on-unmatched-pattern",
-        "fmt:check": "prettier --check '**/*.{ts,tsx,json,md}' 'bin/**/*.mjs' --cache --no-error-on-unmatched-pattern",
+        "lint": "eslint '**/*.{ts,tsx}' 'bin/**/*.mjs' --max-warnings=0 --cache --no-error-on-unmatched-pattern",
+        "lint:fix": "eslint '**/*.{ts,tsx}' 'bin/**/*.mjs' --fix --max-warnings=0 --cache --no-error-on-unmatched-pattern",
         "tc": "tsgo --noEmit",
-        "test": "vitest run",
-        "test:watch": "vitest dev",
-        "coverage": "vitest run --coverage"
-    },
-    "peerDependencies": {
-        "@cloudflare/vite-plugin": "catalog:peer",
-        "envapt": "catalog:peer",
-        "typescript": "catalog:consumerTypes",
-        "vite": "catalog:peer"
-    },
-    "peerDependenciesMeta": {
-        "@cloudflare/vite-plugin": {
-            "optional": true
-        }
+        "test": "vp test run",
+        "test:vite": "vp test related $(git grep -lE \"from 'vite['/]\" -- src) --run",
+        "test:watch": "vp test dev",
+        "coverage": "vp test run --coverage"
     },
     "dependencies": {
-        "@cloudflare/build-output-utils": "0.9.2",
-        "@cloudflare/config": "0.26.0",
-        "@commander-js/extra-typings": "^15.0.0",
+        "@commander-js/extra-typings": "^15.1.0",
         "@discordjs/rest": "catalog:deps",
         "@leeoniya/ufuzzy": "catalog:deps",
         "@seedcord/core": "workspace:^",
@@ -88,39 +74,64 @@
         "@seedcord/utils": "workspace:^",
         "chalk": "catalog:deps",
         "cli-spinners": "catalog:deps",
-        "commander": "^15.0.0",
+        "commander": "^15.1.0",
         "discord-api-types": "catalog:deps",
+        "es-toolkit": "catalog:deps",
+        "handlebars": "catalog:deps",
+        "import-meta-resolve": "^4.2.0",
         "ink": "catalog:deps",
-        "minimatch": "^10.2.6",
+        "minimatch": "^11.0.12",
+        "package-manager-detector": "catalog:deps",
         "react": "catalog:react",
         "reflect-metadata": "catalog:deps",
-        "rolldown": "~1.2.12",
-        "rolldown-plugin-dts": "0.28.8",
-        "wrap-ansi": "^10.0.0"
+        "rolldown": "~1.4.0",
+        "rolldown-plugin-dts": "0.30.5",
+        "std-env": "catalog:deps",
+        "type-fest": "catalog:deps",
+        "verkit": "catalog:deps",
+        "wrap-ansi": "^10.0.2"
     },
     "devDependencies": {
+        "@cloudflare/build-output-utils": "^1.0.0",
+        "@cloudflare/config": "^1.0.0",
         "@cloudflare/vite-plugin": "catalog:peer",
+        "@discordjs/builders": "catalog:peer",
         "@eslint-react/eslint-plugin": "catalog:eslint",
+        "@seedcord/brand": "workspace:^",
         "@seedcord/cli-prompts": "workspace:^",
+        "@seedcord/cli-templates": "workspace:^",
+        "@seedcord/docs-search": "workspace:^",
         "@seedcord/eslint-config": "workspace:^",
         "@seedcord/gateway": "workspace:^",
         "@seedcord/http": "workspace:^",
+        "@seedcord/prose": "workspace:^",
         "@seedcord/tsconfig": "workspace:^",
         "@seedcord/tsdown-config": "workspace:^",
-        "@seedcord/vitest-config": "workspace:^",
+        "@seedcord/ui": "workspace:^",
+        "@seedcord/vite-config": "workspace:^",
         "@types/react": "catalog:react",
         "cf": "catalog:deps",
         "discord.js": "catalog:peer",
         "envapt": "catalog:peer",
         "eslint-plugin-react-hooks": "catalog:eslint",
         "ink-testing-library": "^4.0.0",
-        "tsx": "catalog:deps",
-        "type-fest": "catalog:deps",
         "typescript": "catalog:peer",
+        "vite": "catalog:deps"
+    },
+    "peerDependencies": {
+        "@cloudflare/vite-plugin": "catalog:peer",
+        "@discordjs/builders": "catalog:peer",
+        "envapt": "catalog:peer",
+        "typescript": "catalog:consumerTypes",
         "vite": "catalog:peer"
     },
-    "publishConfig": {
-        "access": "public",
-        "provenance": true
+    "peerDependenciesMeta": {
+        "@cloudflare/vite-plugin": {
+            "optional": true
+        }
+    },
+    "engines": {
+        "bun": ">=1.4.2",
+        "node": "^24.22.1 || >=26.12.1"
     }
 }

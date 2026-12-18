@@ -1,11 +1,12 @@
 import type { RealPath } from '#core/project/realPath';
 import type { EdgeTarget, ServerTarget } from './detectTarget';
 import type { VitePlugins } from './vitePlugins';
-import type { TypedOmit } from '@seedcord/types';
+import type { TakenName, TemplateHelper } from '@seedcord/cli-templates/helper-names';
+import type { Except } from 'type-fest';
 import type { PluginOption } from 'vite';
 
 /**
- * Build options every bot takes. An edge bot takes only these, because `@cloudflare/vite-plugin`
+ * Build options every bot takes. An edge bot takes only these because `@cloudflare/vite-plugin`
  * writes its worker to `.cloudflare/output`.
  */
 export interface SeedcordBaseBuildConfig {
@@ -72,32 +73,66 @@ export interface SeedcordHmrConfig {
 }
 
 /**
- * The `seedcord.config.ts` of a bot that runs on Cloudflare Workers. A bot that runs on node or
- * bun uses {@link SeedcordServerConfig}. Its `build` also takes `outDir` and `start`.
+ * Handlebars helpers your templates can call, like `{{ shout name }}`. A helper named after one that
+ * seedcord or Handlebars ships, or after a value seedcord fills in like `name`, is a compile error.
  */
-export interface SeedcordConfig {
+export type SeedcordMakeHelpers = Record<string, TemplateHelper> & {
+    [Name in TakenName]?: `templates already use ${Name}. Pick another name.`;
+};
+
+/**
+ * Options for `seedcord make`.
+ */
+export interface SeedcordMakeConfig {
     /**
-     * Root directory used for resolving relative paths.
+     * The folder that holds your templates. Each folder inside it is one template.
      *
-     * @defaultValue the config directory
+     * @defaultValue `./templates` beside the config file
      */
-    root?: string;
+    templates?: string;
     /**
-     * Path to the module whose default export is a configured `Seedcord` instance.
+     * Helpers your templates can call on top of the ones seedcord ships.
      */
-    instance: string;
+    helpers?: SeedcordMakeHelpers;
+}
+
+/**
+ * Options for the emojis that seedcord uploads to your application.
+ */
+interface SeedcordEmojisConfig {
     /**
-     * Folders whose non-code files `seedcord build` bundles for `readFiles` to read, like `['./locales']`.
-     * Each one includes its subfolders and resolves against `root`. A folder can sit beside `root`, like `'../assets'`
-     * with `root: './src'`, as long as it is inside the folder that holds this config.
+     * The folder that holds your emoji images, subfolders included. `seedcord emojis push` uploads each
+     * file under its file name, without the extension. Your code can then read `confirmation_check.png`
+     * as `Emojis.ConfirmationCheck`.
      *
-     * @defaultValue `[]`
+     * @defaultValue `./emojis` beside the config file
      */
-    files?: string[];
+    dir?: string;
+}
+
+/**
+ * Options for the web pages that your bot serves.
+ */
+interface SeedcordClientConfig {
     /**
-     * How `seedcord dev` exposes an http bot's interactions server. This has no effect on a gateway bot.
+     * The folder that holds your pages. Each `index.html` in it is a page (for example, `uptime/index.html` is the
+     * page at `/uptime/`). It has to be inside the config file's folder. It can't hold `root` because a
+     * browser can load every file in this folder.
      *
-     * `true` opens a cloudflared quick tunnel and writes the interactions endpoint on every run,
+     * @defaultValue `./client` beside the config file
+     */
+    dir?: string;
+}
+
+/**
+ * Options for `seedcord dev`.
+ */
+export interface SeedcordDevConfig {
+    /**
+     * How `seedcord dev` exposes your bot to Discord. An http bot gets its interactions endpoint through
+     * it. A bot with webhook event handlers on either transport also gets its webhook events URL.
+     *
+     * `true` opens a cloudflared quick tunnel and writes the interactions endpoint on every run
      * since the hostname changes each time. An https URL is one you already serve, through a named
      * cloudflared tunnel, a tailscale funnel, or any reverse proxy. The CLI checks that URL reaches
      * this process, writes the endpoint when the stored value differs, and leaves it in place.
@@ -119,19 +154,67 @@ export interface SeedcordConfig {
      */
     idleAnimation?: boolean;
     /**
+     * Optional HMR configuration.
+     */
+    hmr?: SeedcordHmrConfig;
+}
+
+/**
+ * The `seedcord.config.ts` of a bot that runs on Cloudflare Workers. For a bot on node or bun, use
+ * {@link SeedcordServerConfig}. Its `build` also takes `outDir` and `start`.
+ */
+export interface SeedcordConfig {
+    /**
+     * Root directory used for resolving relative paths.
+     *
+     * @defaultValue the config directory
+     */
+    root?: string;
+    /**
+     * Path to the module whose default export is a configured `Seedcord` instance.
+     */
+    instance: string;
+    /**
+     * Folders whose non-code files `seedcord build` bundles for `readFiles` to read, like `['./locales']`.
+     * Each one includes its subfolders and resolves against `root`. A folder can sit beside `root`, like `'../assets'`
+     * with `root: './src'` as long as it is inside the folder that holds this config.
+     *
+     * @defaultValue `[]`
+     */
+    files?: string[];
+    /**
      * Optional build configuration overrides.
      */
     build?: SeedcordBaseBuildConfig;
     /**
-     * Optional HMR configuration.
+     * Options for `seedcord dev`.
      */
-    hmr?: SeedcordHmrConfig;
+    dev?: SeedcordDevConfig;
     /**
      * A function that returns the Vite plugins to run on your bot's code in every `seedcord` command
      * that loads it, like `() => [yaml()]`. They change what an import loads, like turning a `.yaml`
      * file into an object. seedcord calls it once for each Vite server and build.
      */
     vitePlugins?: () => PluginOption[];
+    /**
+     * Options for `seedcord make`.
+     */
+    make?: SeedcordMakeConfig;
+    /**
+     * Options for the emojis that seedcord uploads to your application.
+     */
+    emojis?: SeedcordEmojisConfig;
+    /**
+     * Options for the web pages that your bot serves.
+     */
+    client?: SeedcordClientConfig;
+    /**
+     * Set it to `false` to stop the CLI sending anonymous usage data from this project. `SEEDCORD_TELEMETRY=1` in
+     * someone's shell still turns it on for them.
+     *
+     * @defaultValue each person's own answer from `seedcord telemetry`
+     */
+    telemetry?: boolean;
 }
 
 /**
@@ -139,20 +222,38 @@ export interface SeedcordConfig {
  */
 export interface SeedcordServerConfig extends SeedcordConfig {
     /**
+     * Files and packages that seedcord imports in order after it loads your env files and before `instance`,
+     * like `['./instrument.ts', '@acme/tracing/register']`. seedcord imports an entry as a file under
+     * `root` if it starts with `./` or `../` or is absolute. It imports any other entry as a package.
+     *
+     * Start an OpenTelemetry instrumentation here, or any other library that patches modules when they
+     * load.
+     *
+     * @defaultValue `[]`
+     */
+    preload?: string[];
+    /**
      * Optional build configuration overrides.
      */
     build?: SeedcordBuildConfig;
     /**
-     * A node http bot sets its port in `new Seedcord({ port })`.
+     * Options for `seedcord dev`. A bot on node or bun takes its port in
+     * `new Seedcord({ server: { port } })`.
      */
-    port?: never;
+    dev?: Except<SeedcordDevConfig, 'port'> & { port?: never };
 }
 
 export type ResolvedTunnel = { mode: 'off' } | { mode: 'quick' } | { mode: 'url'; url: string };
 
 export type ResolvedEdgeTarget = EdgeTarget & { port: number };
 
-export type ResolvedServerTarget = ServerTarget & { start: RealPath | undefined; outDir: RealPath };
+export type PreloadEntry = { kind: 'file'; specifier: RealPath } | { kind: 'package'; specifier: string };
+
+export type ResolvedServerTarget = ServerTarget & {
+    start: RealPath | undefined;
+    outDir: RealPath;
+    preload: PreloadEntry[];
+};
 
 export type ResolvedTarget = ResolvedServerTarget | ResolvedEdgeTarget;
 
@@ -162,19 +263,27 @@ export interface ResolvedSeedcordBuildConfig {
     tsconfig?: RealPath;
 }
 
-export interface ResolvedSeedcordConfig extends Required<
-    TypedOmit<SeedcordConfig, 'build' | 'hmr' | 'tunnel' | 'port' | 'vitePlugins' | 'root' | 'instance' | 'files'>
-> {
+interface ResolvedSeedcordMakeConfig {
+    templates: RealPath;
+    helpers: SeedcordMakeHelpers;
+}
+
+export interface ResolvedSeedcordConfig {
+    make: ResolvedSeedcordMakeConfig;
+    emojis: { dir: RealPath };
+    client: { dir: RealPath };
     root: RealPath;
     instance: RealPath;
     files: RealPath[];
     tunnel: ResolvedTunnel;
+    idleAnimation: NonNullable<SeedcordDevConfig['idleAnimation']>;
     vitePlugins: VitePlugins;
     configFile: RealPath;
     target: ResolvedTarget;
     build: ResolvedSeedcordBuildConfig;
     typecheck: ResolvedTypecheck;
     viteMode: string;
+    telemetry: boolean;
     // restart globs pass through unresolved
     hmr?: SeedcordHmrConfig | undefined;
 }

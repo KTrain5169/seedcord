@@ -1,17 +1,17 @@
 ---
 title: Kysely services
-description: Write a service class for each Postgres table with the kysely plugin, and read those services from any handler.
+description: Write a service class for each database table with the kysely plugin, and read those services from any handler.
 ---
 
-If every handler that looks up a user writes its own Kysely query, the same query ends up in several files. Changing how you find a user then means finding every copy.
+Without services, you'd write the same Kysely query in every handler that looks up a user. Changing how you find a user would then mean finding every copy.
 
-A service keeps one table's queries in one class. Extend [`KyselyService`](ref:plugin-kysely-postgres/KyselyService), pass the table name as its type argument, and decorate the class with a key. Handlers then call its methods through that key.
+In seedcord, each table's queries go in one service class. Extend [`KyselyService`](ref:plugin-kysely/KyselyService), pass the table name as its type argument, and decorate the class with a key. Handlers then call its methods through that key.
 
-```ts twoslash title="src/postgres/Users.ts"
+```ts twoslash title="src/services/Users.ts"
 import {
     KyselyService,
     RegisterKyselyService
-} from '@seedcord/plugin-kysely-postgres';
+} from '@seedcord/plugin-kysely';
 
 // ---cut-start---
 import type { Generated } from 'kysely';
@@ -23,7 +23,7 @@ interface UsersTable {
     streak: number;
 }
 
-declare module '@seedcord/plugin-kysely-postgres' {
+declare module '@seedcord/plugin-kysely' {
     interface KyselyDatabase {
         schema: { users: UsersTable };
     }
@@ -40,41 +40,32 @@ export class Users extends KyselyService<'users'> {
             .executeTakeFirst();
     }
 }
-
-declare module '@seedcord/plugin-kysely-postgres' {
-    interface KyselyServices {
-        users: Users;
-    }
-}
 ```
 
-Here's what each part of `Users.ts` does.
-
-- **`@RegisterKyselyService('users')`** gives the class its key. Your handlers read the service from `services` under that key, and the plugin also uses it as the table name unless you [pass another one](#the-key-is-also-the-table-name).
-- **`KyselyService<'users'>`** is the base class, and its type argument is a table from [your schema](/plugins/kysely-schema). `this.table` holds that name, so `selectFrom(this.table)` checks `discord_id` against the `users` columns.
-- **`this.db`** returns the plugin's [`connection`](ref:plugin-kysely-postgres/KyselyPostgres.connection), so every service queries through the same pool. It can query every table in your schema, so a method can join `users` with another table.
-- **`findByDiscordId`** keeps the lookup inside the class. A handler calls that method and never writes the query itself.
-- **The `declare module` block** adds `users` to the keys the decorator accepts. [Typing the registry](#typing-the-registry) explains why you write it.
+- **[`@RegisterKyselyService('users')`](ref:plugin-kysely/RegisterKyselyService)** gives the class its key. You read the service from [`services`](ref:plugin-kysely/Kysely.services) under that key. The plugin also uses the key as the table name unless you [pass another one](#the-key-is-also-the-table-name).
+- **`KyselyService<'users'>`** is the base class, and its type argument is a table from [your schema](/plugins/kysely-schema). `this.table` holds that name, so TypeScript checks `discord_id` against the `users` columns.
+- **`this.db`** returns the plugin's [`connection`](ref:plugin-kysely/Kysely.connection), so every service queries through the same Kysely instance. It can query every table in your schema, so a method can join `users` with another table.
+- **`findByDiscordId`** holds the lookup. You call that method on `services.users` from any handler, so the query is written once. `services.users` gets its type once [codegen has run](#typing-the-services).
 
 ## You never construct a service
 
-The plugin builds your services itself, after it has connected and run your migrations, so `this.db` has a working connection by the time any method runs. It imports every code file under the `dir` you gave the [kysely plugin](/plugins/kysely), including subfolders, in order of path. That covers `.ts`, `.tsx`, `.mts`, `.js`, `.jsx`, and `.mjs`, and skips type declarations, dotfiles, dot-folders, and `node_modules`. For each exported class that extends `KyselyService` and carries the decorator, it constructs the class. That constructor call adds the instance to the plugin's `services` map under its key.
+The plugin builds your services itself after it has connected and run your startup migrations, so `this.db` has a working connection by the time any method runs. From the `path` you gave the [kysely plugin](/plugins/kysely), it loads every exported class that extends `KyselyService` and has the decorator, and puts each instance in `services` under its key. If two classes use the same key, `init()` and `seedcord codegen` both throw `CoreDuplicateName` with both class names.
 
 <Callout type="warning">
 
-If a class isn't exported or has no [`@RegisterKyselyService`](ref:plugin-kysely-postgres/RegisterKyselyService), the plugin skips it without throwing or logging anything. `services.users` then reads `undefined` even though TypeScript types it as `Users`.
+Remember to export every service class and decorate it with [`@RegisterKyselyService`](ref:plugin-kysely/RegisterKyselyService). The plugin skips any other class, and `services.users` then reads `undefined`.
 
 </Callout>
 
 ## The key is also the table name
 
-A service registered as `'users'` reads and writes the `users` table, because the plugin uses the key as the table name. That fits most services. When the table's name isn't one you want as a key, like an `app_users` table named with a prefix, pass `table`.
+A service registered as `'users'` reads and writes the `users` table because the plugin uses the key as the table name. That fits most services. When the table's name isn't one you want as a key, like an `app_users` table named with a prefix, pass `table`.
 
 ```ts twoslash
 import {
     KyselyService,
     RegisterKyselyService
-} from '@seedcord/plugin-kysely-postgres';
+} from '@seedcord/plugin-kysely';
 
 import type { Generated } from 'kysely';
 
@@ -84,14 +75,10 @@ interface UsersTable {
 }
 
 // ---cut---
-declare module '@seedcord/plugin-kysely-postgres' {
+declare module '@seedcord/plugin-kysely' {
     // write this in src/database.ts. it's only here for the example
     interface KyselyDatabase {
         schema: { app_users: UsersTable };
-    }
-
-    interface KyselyServices {
-        users: Users;
     }
 }
 
@@ -99,16 +86,16 @@ declare module '@seedcord/plugin-kysely-postgres' {
 export class Users extends KyselyService<'app_users'> {}
 ```
 
-`Users` queries the `app_users` table, while handlers use it as `services.users`. The two names come from the two interfaces in that `declare module` block:
+`Users` queries the `app_users` table, and handlers read it as `services.users`. The two names come from two places:
 
-- **`'users'`** is a key in `KyselyServices`. The decorator's first argument only accepts keys declared there.
-- **`'app_users'`** is a table in the `schema` you declared on `KyselyDatabase`, which [Your schema](/plugins/kysely-schema) covers. `table` only accepts a table from that schema, and the decorator checks the class's type argument against it.
+- **`'users'`** is the service's key. Codegen writes it into your types along with the class, as [the next section](#typing-the-services) shows.
+- **`'app_users'`** is a table in the [`schema`](/plugins/kysely-schema) you declared on [`KyselyDatabase`](ref:plugin-kysely/KyselyDatabase). `table` only accepts a table from that schema, and the decorator checks the class's type argument against it.
 
 Your editor also reads that schema to suggest table names for `table`. With a `bans` table added, it offers both:
 
 ```ts twoslash
 // @noErrors
-import { RegisterKyselyService } from '@seedcord/plugin-kysely-postgres';
+import { RegisterKyselyService } from '@seedcord/plugin-kysely';
 
 declare class Users {}
 interface UsersTable {
@@ -119,14 +106,10 @@ interface BansTable {
 }
 
 // ---cut---
-declare module '@seedcord/plugin-kysely-postgres' {
+declare module '@seedcord/plugin-kysely' {
     // write this in src/database.ts. it's only here for the example
     interface KyselyDatabase {
         schema: { app_users: UsersTable; bans: BansTable };
-    }
-
-    interface KyselyServices {
-        users: Users;
     }
 }
 
@@ -134,47 +117,56 @@ RegisterKyselyService('users', { table: '
 //                                       ^|
 ```
 
-The decorator checks that `table` matches the class's type argument, so TypeScript reports an error if you pass `{ table: 'app_users' }` for a `KyselyService<'bans'>`. When you leave `table` out, the decorator uses the key as the table name. `users` isn't a table in that schema, so `Users` needs `table`, and TypeScript reports an error on the decorator without it.
+When you leave `table` out, the decorator uses the key as the table name. `users` isn't a table in that schema, so `Users` needs `table`. Without it, TypeScript reports an error on the decorator.
 
-## Typing the registry
+## Typing the services
 
-[`KyselyServices`](ref:plugin-kysely-postgres/KyselyServices) starts empty, so the decorator doesn't accept any key until you declare one. The `declare module` block in `src/postgres/Users.ts` above adds `users`. The decorator then takes `'users'` and checks that the class matches `Users`, the type you declared for that key. If you pass `'guilds'` to the decorator before adding a `guilds` entry, TypeScript reports an error.
+The plugin finds your services by importing `path` when the bot starts. TypeScript, on the other hand, only reads your source. Without codegen, each service would need a hand-written `declare module` entry, and every rename would mean editing it.
+
+[`seedcord codegen`](/plugins/typing) imports `path` the same way and writes each key it finds into `src/seedcord-gen.ts`. `services.users` is then typed as your `Users` service, and the decorator only accepts the keys codegen found.
 
 ```ts twoslash
 // @noErrors
-import { RegisterKyselyService } from '@seedcord/plugin-kysely-postgres';
+import { RegisterKyselyService } from '@seedcord/plugin-kysely';
+
+import type {} from '@seedcord/gateway';
 
 declare class Users {}
 declare class Guilds {}
 
-// ---cut---
-declare module '@seedcord/plugin-kysely-postgres' {
-    interface KyselyServices {
-        users: Users;
-        guilds: Guilds;
+declare module '@seedcord/gateway' {
+    interface PluginTypes {
+        '@seedcord/plugin-kysely': {
+            services: { users: typeof Users; guilds: typeof Guilds };
+        };
     }
 }
 
+// ---cut---
 RegisterKyselyService('
 //                     ^|
 ```
 
-The decorator offers the two keys that `declare module` block adds to `KyselyServices`, `users` and `guilds`.
+With a `users` and a `guilds` service in your `path`, the decorator offers both. Before codegen first runs, the decorator accepts any key, and TypeScript types every entry on `services` as `object`.
 
-You add each entry by hand when you write a new service, since codegen doesn't write this block. It only writes the `Core` block from [Typing a plugin](/plugins/typing).
+<Callout type="warning">
+
+If you add a service or change its key, TS flags the new key on the decorator until codegen runs again. The generated file still lists the keys from the last run, so make sure you run `seedcord codegen`.
+
+</Callout>
 
 ## Reading a service
 
-A handler gets a service from the plugin's [`services`](ref:plugin-kysely-postgres/KyselyPostgres.services) map, under the key you declared.
+In a handler, you get a service from the plugin's `services` map, under the key you declared.
 
 ```ts twoslash hovers
 import { SlashHandler, SlashRoute } from '@seedcord/gateway';
 import {
     KyselyService,
     RegisterKyselyService
-} from '@seedcord/plugin-kysely-postgres';
+} from '@seedcord/plugin-kysely';
 
-import type { KyselyPostgres } from '@seedcord/plugin-kysely-postgres';
+import type { Kysely } from '@seedcord/plugin-kysely';
 import type { Generated } from 'kysely';
 
 interface UsersTable {
@@ -184,7 +176,7 @@ interface UsersTable {
     streak: number;
 }
 
-declare module '@seedcord/plugin-kysely-postgres' {
+declare module '@seedcord/plugin-kysely' {
     interface KyselyDatabase {
         schema: { users: UsersTable };
     }
@@ -201,15 +193,14 @@ class Users extends KyselyService<'users'> {
     }
 }
 
-declare module '@seedcord/plugin-kysely-postgres' {
-    interface KyselyServices {
-        users: Users;
-    }
-}
-
 declare module '@seedcord/gateway' {
     interface Core {
-        db: KyselyPostgres;
+        db: Kysely;
+    }
+    interface PluginTypes {
+        '@seedcord/plugin-kysely': {
+            services: { users: typeof Users };
+        };
     }
 }
 
@@ -219,7 +210,7 @@ class Leaderboard extends SlashHandler<'leaderboard'> {
         // ---cut---
         const found =
             await this.core.db.services.users.findByDiscordId(
-                this.event.user.id
+                this.user.id
             );
 
         await this.reply(
@@ -230,6 +221,4 @@ class Leaderboard extends SlashHandler<'leaderboard'> {
 }
 ```
 
-`findByDiscordId` resolves to `undefined` when no row matches, so the handler checks `found` before it reads `streak`.
-
-If you read `services` before the plugin's `init()` has connected, migrated, and loaded every class, it throws `PluginServicesNotReady`. Your handlers never read it that early, though, because they only start receiving interactions once `init()` has finished.
+`findByDiscordId` resolves to `undefined` when nothing matches, so you have to check `found` before you read `streak`.

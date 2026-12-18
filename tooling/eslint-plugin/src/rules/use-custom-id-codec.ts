@@ -13,8 +13,7 @@ const CUSTOM_ID_BUILDERS = new Set([
     'RoleSelectMenuBuilder',
     'ChannelSelectMenuBuilder',
     'MentionableSelectMenuBuilder',
-    'ModalBuilder',
-    'TextInputBuilder'
+    'ModalBuilder'
 ]);
 
 function isRawString(expr: TSESTree.Expression): boolean {
@@ -32,11 +31,10 @@ export default createRule({
         },
         messages: {
             rawCustomId:
-                'Hand-written customId. Build it through the typed CustomId codec (CustomId.encode()) so its route and params stay in sync.'
+                'Hand-written customId. Build it through the typed CustomId codec (CustomId.encode()) so the handler can decode its route and params.'
         },
         schema: []
     },
-    defaultOptions: [],
     create(context) {
         const services = ESLintUtils.getParserServices(context);
         const checker = services.program.getTypeChecker();
@@ -59,7 +57,7 @@ export default createRule({
                     target = unwrapAssertions(init);
                 }
 
-                // reports at the argument because a shared init would otherwise collapse several call sites into one report
+                // node is arg so each call site gets its own report. two calls can pass the same const
                 if (isRawString(target)) context.report({ node: arg, messageId: 'rawCustomId' });
             }
         };

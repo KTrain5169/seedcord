@@ -1,11 +1,11 @@
 import { stripVTControlCharacters } from 'node:util';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { CreateOutput } from '#cli/output';
 import { CommandFailed } from '#scaffold/exec';
 
-// the selector after ✔ takes no column on screen
+// the selector after ✔ is zero columns wide on screen
 const TEXT_STYLE = String.fromCodePoint(0xfe_0e);
 
 function captured(): { stdout: { write: (text: string) => boolean; isTTY: false }; text: () => string } {
@@ -27,14 +27,15 @@ describe('CreateOutput', () => {
         const { stdout, text } = captured();
         const output = new CreateOutput(['folder', 'transport', 'files'], stdout);
 
-        output.answer('folder', 'my-bot');
+        // with a value shorter than 6 characters, this test fails if the answer gets right-aligned. 'my-bot' is exactly 6
+        output.answer('folder', 'bot');
         await output.stepRows().run('files', () => Promise.resolve());
 
         const [answerRow = '', stepRow = ''] = text().trimEnd().split('\n');
-        const afterLabels = stepRow.indexOf('files') + 'transport  '.length;
+        const afterLabels = stepRow.indexOf('files') + 'usage data  '.length;
 
         expect(answerRow.indexOf('folder')).toBe(stepRow.indexOf('files'));
-        expect(answerRow.indexOf('my-bot')).toBe(afterLabels);
+        expect(answerRow.indexOf('bot')).toBe(afterLabels);
     });
 
     it('starts every line of a summary row in the answer column', () => {
@@ -73,20 +74,20 @@ describe('CreateOutput', () => {
 
     it('prints a failed command and its output under the row, leaving the row to say it failed', async () => {
         const { stdout, text } = captured();
-        const failing = new CreateOutput(['install'], stdout)
+        const failing = new CreateOutput(['deps'], stdout)
             .stepRows()
-            .run('install', () => Promise.reject(new CommandFailed('pnpm add envapt', ['ERR_PNPM_FETCH_404'])));
+            .run('deps', () => Promise.reject(new CommandFailed('pnpm add envapt', ['ERR_PNPM_FETCH_404'])));
 
         await expect(failing).rejects.toThrow();
 
-        expect(text()).toMatch(/✘ install .*\n\s+│ pnpm add envapt\n\s+│ ERR_PNPM_FETCH_404\n$/);
+        expect(text()).toMatch(/✘ deps .*\n\s+│ pnpm add envapt\n\s+│ ERR_PNPM_FETCH_404\n$/);
     });
 
-    it('prints a failed step as a warning when there are no rows', async () => {
+    it('prints a failed step as a warning when the row list is empty', async () => {
         const { stdout, text } = captured();
-        const failing = new CreateOutput(['install'], stdout)
+        const failing = new CreateOutput(['deps'], stdout)
             .plainSteps()
-            .run('install', () => Promise.reject(new Error('`pnpm add` failed.\nERR_PNPM_FETCH_404')));
+            .run('deps', () => Promise.reject(new Error('`pnpm add` failed.\nERR_PNPM_FETCH_404')));
 
         await expect(failing).rejects.toThrow();
 
@@ -96,8 +97,8 @@ describe('CreateOutput', () => {
     it('marks a skipped step as skipped', () => {
         const { stdout, text } = captured();
 
-        new CreateOutput(['install'], stdout).stepRows().skip('install');
+        new CreateOutput(['deps'], stdout).stepRows().skip('deps');
 
-        expect(text()).toMatch(/install\s+skipped/);
+        expect(text()).toMatch(/deps\s+skipped/);
     });
 });

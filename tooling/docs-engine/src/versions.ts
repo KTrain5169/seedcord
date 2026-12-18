@@ -1,14 +1,20 @@
-import { gt, major, parse, prerelease, rcompare } from 'semver';
+import {
+    compareReversed,
+    getMajor,
+    isGreaterThan,
+    isPrerelease as versionIsPrerelease,
+    normalize,
+    tryParse
+} from 'verkit';
 
 import type { PackageIndexEntry } from '#remote/index-json';
 
 export function isPrerelease(version: string): boolean {
-    return prerelease(version) !== null;
+    return versionIsPrerelease(version) === true;
 }
 
-// rcompare throws on a version string that fails semver parsing.
 function sortVersionsDesc(versions: readonly string[]): string[] {
-    return [...versions].sort(rcompare);
+    return versions.toSorted(compareReversed);
 }
 
 /**
@@ -24,14 +30,13 @@ export function stableLineHeads(channel: {
     ]);
 }
 
-// a 0.x minor can break like a major. 2 covers someone upgrading from the previous one
-const ZERO_MINORS_SHOWN = 2;
-
 export function servedStableVersions(channel: Parameters<typeof stableLineHeads>[0]): string[] {
-    const majorHeads = Object.values(channel.latestByMajor).filter((version) => major(version) > 0);
+    const majorHeads = Object.values(channel.latestByMajor).filter((version) => getMajor(version) > 0);
+    // keep two 0.x minors because they can break like majors. after 1.0 the picker shows only the last one
+    const zeroMinorsShown = majorHeads.length === 0 ? 2 : 1;
     const zeroMinors = stableLineHeads(channel)
-        .filter((version) => major(version) === 0)
-        .slice(0, ZERO_MINORS_SHOWN);
+        .filter((version) => getMajor(version) === 0)
+        .slice(0, zeroMinorsShown);
     return sortVersionsDesc([...majorHeads, ...zeroMinors]);
 }
 
@@ -40,21 +45,21 @@ export function servedPrerelease({
     prerelease
 }: Pick<PackageIndexEntry, 'stable' | 'prerelease'>): string | null {
     if (!prerelease) return null;
-    return stable && !gt(prerelease.latest, stable.latest) ? null : prerelease.latest;
+    return stable && !isGreaterThan(prerelease.latest, stable.latest) ? null : prerelease.latest;
 }
 
 /**
- * Where a request for an old `version` should go. That's the newest patch of the same minor if the docs still
+ * The version that replaces an old `version`. That's the newest patch of the same minor if the docs still
  * show that minor, then the newest release of the same major, then the newest stable release. An old prerelease
- * goes to the current prerelease of its major when that one is newer. Returns `null` when the docs still show
+ * maps to the current prerelease of its major when that one is newer. Returns `null` when the docs still show
  * `version`, when `version` isn't a full semver string, or when nothing newer exists.
  */
 export function replacementVersion(
     entry: Pick<PackageIndexEntry, 'stable' | 'prerelease'>,
     version: string
 ): string | null {
-    const requested = parse(version);
-    if (requested?.version !== version) return null;
+    const requested = tryParse(version);
+    if (!requested || normalize(requested) !== version) return null;
 
     const { stable } = entry;
     const next = servedPrerelease(entry);
@@ -67,6 +72,10 @@ export function replacementVersion(
         stable?.latest
     ].find((candidate) => candidate !== undefined && served.includes(candidate));
     const prereleaseHead =
-        requested.prerelease.length > 0 && next !== null && major(next) === requested.major ? next : undefined;
-    return [lineHead, prereleaseHead].find((candidate) => candidate !== undefined && gt(candidate, requested)) ?? null;
+        versionIsPrerelease(requested) && next !== null && getMajor(next) === requested.major ? next : undefined;
+    return (
+        [lineHead, prereleaseHead].find(
+            (candidate) => candidate !== undefined && isGreaterThan(candidate, requested)
+        ) ?? null
+    );
 }

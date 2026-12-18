@@ -1,13 +1,13 @@
 import type { Core } from '#interfaces/Core';
-import type { Repliables, ValidNonInteractionKeys } from '#src/handlers/interactionTypes';
-import type { GuildPermissionsContext } from '@seedcord/core';
+import type { GatewayWebhookEventName, Repliables, ValidNonInteractionKeys } from '#src/handlers/interactionTypes';
+import type { AppPermissionsContext, GuildPermissionsContext, WebhookEventGateContextBase } from '@seedcord/core';
 import type { ClientEvents, Guild, GuildMember, User } from 'discord.js';
 
 /**
- * The interaction arm. It extends {@link GuildPermissionsContext} with the live interaction and
- * the djs objects resolved from the gateway cache. `Repliable` is the interaction type the gate
- * supports, inferred from the `ctx` annotation, so a gate reading button-specific fields is rejected
- * on a slash handler. `interaction` is the reply target, so `user` is always present. Use
+ * The context that a gate gets on an interaction. It extends {@link GuildPermissionsContext} with the live interaction and
+ * the djs objects resolved from the gateway cache. TypeScript reads `Repliable` from the `ctx`
+ * annotation. It rejects a gate on a slash handler when the gate reads button-specific fields.
+ * `user` is always present because `interaction` is the reply target. Use
  * {@link NonModalInteraction} to exclude ModalSubmit when the gate needs a reliable caller member or
  * channel.
  *
@@ -23,7 +23,8 @@ import type { ClientEvents, Guild, GuildMember, User } from 'discord.js';
  * });
  * ```
  */
-export interface InteractionGateContext<Repliable extends Repliables = Repliables> extends GuildPermissionsContext {
+export interface InteractionGateContext<Repliable extends Repliables = Repliables>
+    extends GuildPermissionsContext, AppPermissionsContext {
     /** The literal `'interaction'`. Narrow on it before reading `interaction`. */
     readonly kind: 'interaction';
     /** The running framework, with the gateway's bot and bus. */
@@ -32,19 +33,19 @@ export interface InteractionGateContext<Repliable extends Repliables = Repliable
     readonly interaction: Repliable;
     /** The invoking user, always present on an interaction. */
     readonly user: User;
-    /** The guild the interaction happened in, or null in a DM. */
+    /** The guild that the interaction happened in, or null in a DM. */
     readonly guild: Guild | null;
     /** The invoking member from the cache, or null outside a guild or when uncached. */
     readonly member: GuildMember | null;
 }
 
 /**
- * The event arm. It extends {@link GuildPermissionsContext} with the event payload and the djs
- * objects derived from it. `Names` is the event(s) the gate supports, inferred from the `ctx`
- * annotation, so a gate that reads one event's `payload` is rejected on a handler for a different
- * event. The default supports every event.
+ * The context that a gate gets on an event. It extends {@link GuildPermissionsContext} with the event payload and the djs
+ * objects derived from it. TypeScript reads `Names` from the `ctx` annotation. It rejects a gate on a
+ * handler for a different event when the gate reads one event's `payload`. The default supports
+ * every discord.js event.
  *
- * @typeParam Names - The event name or names the gate reads, typing `payload` to that event's args tuple.
+ * @typeParam Names - One event or a union of the events the gate reads. `payload` gets that event's args tuple.
  *
  * @example
  * ```ts
@@ -67,13 +68,32 @@ export interface EventGateContext<
     readonly eventName: Names;
     /** The event's arguments, typed to that event's args tuple. */
     readonly payload: ClientEvents[Names];
-    /** The acting user derived from the payload, or null when the event carries none. */
+    /** The acting user derived from the payload, or null when the event doesn't have one. */
     readonly user: User | null;
     /** The guild derived from the payload, or null. */
     readonly guild: Guild | null;
     /** The acting member derived from the payload, or null. */
     readonly member: GuildMember | null;
 }
+
+/**
+ * A gate's context on `applicationAuthorized` and `applicationDeauthorized`, the two webhook events
+ * that a gateway bot receives. `user` and `guild` are `discord-api-types` objects because Discord
+ * sends them raw. TypeScript rejects an {@link EventGateContext} gate on a webhook event handler
+ * because that context reads discord.js classes.
+ *
+ * @typeParam Names - One or both of the webhook events that a gateway bot receives.
+ *
+ * @example
+ * ```ts
+ * // runs the handler only for a guild install
+ * const GuildInstallsOnly = defineGate('guild-install', (ctx: WebhookEventGateContext<'applicationAuthorized'>) => {
+ *     if (!ctx.guild) throw new Silence();
+ * });
+ * ```
+ */
+export type WebhookEventGateContext<Names extends GatewayWebhookEventName = GatewayWebhookEventName> =
+    WebhookEventGateContextBase<Core, Names>;
 
 /**
  * What a gateway gate's check receives, tagged by `ctx.kind`. Narrow on `kind` before reading
@@ -84,7 +104,7 @@ export interface EventGateContext<
  *
  * @example
  * ```ts
- * // a gate that handles either arm narrows on ctx.kind
+ * // a gate that takes either context narrows on ctx.kind
  * const Either = defineGate('either', (ctx: GateContext) => {
  *     if (ctx.kind === 'interaction') void ctx.interaction;
  *     else void ctx.payload;

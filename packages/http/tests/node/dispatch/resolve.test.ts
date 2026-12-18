@@ -1,15 +1,14 @@
 import { CustomId, InteractionKind } from '@seedcord/core';
-import { storeInteractionRoute } from '@seedcord/core/internal';
-import { describe, expect, it } from 'vitest';
+import { RouteRegistry, storeInteractionRoute } from '@seedcord/core/internal';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { UnhandledRepliable } from '#handlers/defaults/UnhandledRepliable';
-import { resolve } from '#src/dispatch/resolve';
-import { RouteRegistry } from '#src/dispatch/RouteRegistry';
+import { resolve, routesOf } from '#src/dispatch/resolve';
 
 import { FROM } from './harness';
 
-import type { HandlerConstructor } from '#handlers/constructors';
-import type { RouteMaps } from '#src/dispatch/resolve';
+import type { HandlerConstructor, HandlerSlots } from '#handlers/constructors';
+import type { Routes } from '#src/dispatch/resolve';
 import type { APIInteraction } from 'discord-api-types/v10';
 
 type Registration = [kind: InteractionKind, key: string, className?: string];
@@ -20,14 +19,14 @@ function handlerNamed(name: string): HandlerConstructor {
     return ctor;
 }
 
-function mapsWith(...registrations: Registration[]): RouteMaps {
-    const registry = new RouteRegistry();
+function routesWith(...registrations: Registration[]): Routes {
+    const registry = new RouteRegistry<HandlerSlots>();
     for (const [kind, key, className] of registrations) {
         const ctor = handlerNamed(className ?? `${key}:${kind}`);
         storeInteractionRoute(kind, key, ctor);
         registry.register(ctor, FROM);
     }
-    return registry.maps;
+    return routesOf(registry.maps);
 }
 
 // justified: resolve reads only type and data off the payload
@@ -40,137 +39,155 @@ const component = (componentType: number, customId: string): APIInteraction =>
 
 describe('resolve', () => {
     it('resolves a slash command by name with the slash route id', () => {
-        const maps = mapsWith([InteractionKind.Slash, 'ban', 'Ban']);
+        const routes = routesWith([InteractionKind.Slash, 'ban', 'Ban']);
 
-        const match = resolve(maps, slash('ban'));
+        const match = resolve(routes, slash('ban'));
 
-        expect(match).toMatchObject({ kind: 'slash', routeId: 'slash:ban' });
+        expect(match).toMatchObject({ kind: 'slash', route: 'ban', fallback: false });
         expect(match?.ctor.name).toBe('Ban');
     });
 
     it('resolves the unhandled default for a command name nothing registered', () => {
-        const maps = mapsWith([InteractionKind.Slash, 'ban', 'Ban']);
+        const routes = routesWith([InteractionKind.Slash, 'ban', 'Ban']);
 
-        expect(resolve(maps, slash('kick'))).toMatchObject({ kind: 'slash', routeId: null, attemptedKey: 'kick' });
+        expect(resolve(routes, slash('kick'))).toMatchObject({ kind: 'slash', route: 'kick', fallback: true });
     });
 
     it('resolves a subcommand to its full route path', () => {
-        const maps = mapsWith([InteractionKind.Slash, 'config/set']);
+        const routes = routesWith([InteractionKind.Slash, 'config/set']);
 
-        const match = resolve(maps, slash('config', [{ type: 1, name: 'set' }]));
+        const match = resolve(routes, slash('config', [{ type: 1, name: 'set' }]));
 
-        expect(match?.routeId).toBe('slash:config/set');
+        expect(match?.route).toBe('config/set');
     });
 
     it('resolves a grouped subcommand to its command/group/subcommand path', () => {
-        const maps = mapsWith([InteractionKind.Slash, 'config/perms/set']);
+        const routes = routesWith([InteractionKind.Slash, 'config/perms/set']);
 
-        const match = resolve(maps, slash('config', [{ type: 2, name: 'perms', options: [{ type: 1, name: 'set' }] }]));
+        const match = resolve(
+            routes,
+            slash('config', [{ type: 2, name: 'perms', options: [{ type: 1, name: 'set' }] }])
+        );
 
-        expect(match?.routeId).toBe('slash:config/perms/set');
+        expect(match?.route).toBe('config/perms/set');
     });
 
     it('resolves context menus by name per kind, so a user and a message command can share a name', () => {
-        const maps = mapsWith(
+        const routes = routesWith(
             [InteractionKind.UserContextMenu, 'Report', 'ReportUser'],
             [InteractionKind.MessageContextMenu, 'Report', 'ReportMessage']
         );
 
         // justified: resolve reads only type and data off the payload
-        const userMatch = resolve(maps, { type: 2, data: { type: 2, name: 'Report' } } as unknown as APIInteraction);
-        const messageMatch = resolve(maps, { type: 2, data: { type: 3, name: 'Report' } } as unknown as APIInteraction);
+        const userMatch = resolve(routes, { type: 2, data: { type: 2, name: 'Report' } } as unknown as APIInteraction);
+        const messageMatch = resolve(routes, {
+            type: 2,
+            data: { type: 3, name: 'Report' }
+        } as unknown as APIInteraction);
 
-        expect(userMatch).toMatchObject({ kind: 'userContextMenu', routeId: 'userContextMenu:Report' });
+        expect(userMatch).toMatchObject({ kind: 'userContextMenu', route: 'Report', fallback: false });
         expect(userMatch?.ctor.name).toBe('ReportUser');
-        expect(messageMatch).toMatchObject({ kind: 'messageContextMenu', routeId: 'messageContextMenu:Report' });
+        expect(messageMatch).toMatchObject({ kind: 'messageContextMenu', route: 'Report', fallback: false });
         expect(messageMatch?.ctor.name).toBe('ReportMessage');
     });
 
     it('resolves autocomplete through its own map, separate from the slash handler', () => {
-        const maps = mapsWith(
+        const routes = routesWith(
             [InteractionKind.Slash, 'search', 'Search'],
             [InteractionKind.Autocomplete, 'search', 'SearchAutocomplete']
         );
 
         // justified: resolve reads only type and data off the payload
-        const match = resolve(maps, { type: 4, data: { type: 1, name: 'search' } } as unknown as APIInteraction);
+        const match = resolve(routes, { type: 4, data: { type: 1, name: 'search' } } as unknown as APIInteraction);
 
-        expect(match).toMatchObject({ kind: 'autocomplete', routeId: 'autocomplete:search' });
+        expect(match).toMatchObject({ kind: 'autocomplete', route: 'search', fallback: false });
         expect(match?.ctor.name).toBe('SearchAutocomplete');
     });
 
     it('resolves a button by the stable prefix of its minted wire', () => {
         const approve = new CustomId('approve').snowflake('userId');
-        const maps = mapsWith([InteractionKind.Button, 'approve']);
+        const routes = routesWith([InteractionKind.Button, 'approve']);
 
-        const match = resolve(maps, component(2, approve.encode({ userId: '123' })));
+        const match = resolve(routes, component(2, approve.encode({ userId: '123' })));
 
-        expect(match).toMatchObject({ kind: 'button', routeId: 'button:approve' });
+        expect(match).toMatchObject({ kind: 'button', route: 'approve', fallback: false });
     });
 
     it('routes a wire whose layout hash drifted to the same prefix, the handler decode validates later', () => {
         const drifted = new CustomId('approve').snowflake('userId').bool('force');
-        const maps = mapsWith([InteractionKind.Button, 'approve']);
+        const routes = routesWith([InteractionKind.Button, 'approve']);
 
-        const match = resolve(maps, component(2, drifted.encode({ userId: '123', force: true })));
+        const match = resolve(routes, component(2, drifted.encode({ userId: '123', force: true })));
 
-        expect(match?.routeId).toBe('button:approve');
+        expect(match?.route).toBe('approve');
     });
 
     it('keys each select kind into its own map with the core route id naming', () => {
         const feed = new CustomId('feed').snowflake('channelId');
-        const maps = mapsWith([InteractionKind.StringMenu, 'feed'], [InteractionKind.ChannelMenu, 'feed']);
+        const routes = routesWith([InteractionKind.StringMenu, 'feed'], [InteractionKind.ChannelMenu, 'feed']);
         const wire = feed.encode({ channelId: '5' });
 
-        expect(resolve(maps, component(3, wire))).toMatchObject({ routeId: 'stringMenu:feed' });
-        expect(resolve(maps, component(8, wire))).toMatchObject({ routeId: 'channelMenu:feed' });
-        expect(resolve(maps, component(5, wire))).toMatchObject({
+        expect(resolve(routes, component(3, wire))).toMatchObject({ route: 'feed', fallback: false });
+        expect(resolve(routes, component(8, wire))).toMatchObject({ route: 'feed', fallback: false });
+        expect(resolve(routes, component(5, wire))).toMatchObject({
             kind: 'userMenu',
-            routeId: null,
-            attemptedKey: 'feed'
+            route: 'feed',
+            fallback: true
         });
     });
 
     it('keys the user, role, and mentionable select kinds', () => {
         const pick = new CustomId('pick').snowflake('guildId');
-        const maps = mapsWith(
+        const routes = routesWith(
             [InteractionKind.UserMenu, 'pick'],
             [InteractionKind.RoleMenu, 'pick'],
             [InteractionKind.MentionableMenu, 'pick']
         );
         const wire = pick.encode({ guildId: '9' });
 
-        expect(resolve(maps, component(5, wire))).toMatchObject({ routeId: 'userMenu:pick' });
-        expect(resolve(maps, component(6, wire))).toMatchObject({ routeId: 'roleMenu:pick' });
-        expect(resolve(maps, component(7, wire))).toMatchObject({ routeId: 'mentionableMenu:pick' });
+        expect(resolve(routes, component(5, wire))).toMatchObject({ route: 'pick', fallback: false });
+        expect(resolve(routes, component(6, wire))).toMatchObject({ route: 'pick', fallback: false });
+        expect(resolve(routes, component(7, wire))).toMatchObject({ route: 'pick', fallback: false });
     });
 
     it('resolves null for an unrecognized component type', () => {
-        const maps = mapsWith([InteractionKind.Button, 'approve']);
+        const routes = routesWith([InteractionKind.Button, 'approve']);
 
-        expect(resolve(maps, component(99, 'approve:1'))).toBeNull();
+        expect(resolve(routes, component(99, 'approve:1'))).toBeNull();
     });
 
     it('resolves a modal submit by prefix through the modal map', () => {
         const config = new CustomId('cfg').str('section');
-        const maps = mapsWith([InteractionKind.Modal, 'cfg']);
+        const routes = routesWith([InteractionKind.Modal, 'cfg']);
         // justified: resolve reads only type and data off the payload
         const payload = {
             type: 5,
             data: { custom_id: config.encode({ section: 'general' }) }
         } as unknown as APIInteraction;
 
-        expect(resolve(maps, payload)).toMatchObject({ kind: 'modal', routeId: 'modal:cfg' });
+        expect(resolve(routes, payload)).toMatchObject({ kind: 'modal', route: 'cfg', fallback: false });
+    });
+
+    it('resolves null for a button or modal whose id ignoreCustomIds lists, and still routes the others', () => {
+        const poll = new CustomId('poll').str('pollId');
+        const routes = routesOf(new RouteRegistry<HandlerSlots>().maps, { ignoreCustomIds: [poll] });
+        const wire = poll.encode({ pollId: 'p1' });
+        // justified: resolve reads only type and data off the payload
+        const modal = { type: 5, data: { custom_id: wire } } as unknown as APIInteraction;
+
+        expect(resolve(routes, component(2, wire))).toBeNull();
+        expect(resolve(routes, modal)).toBeNull();
+        expect(resolve(routes, component(2, 'approve:1'))).toMatchObject({ kind: 'button', fallback: true });
     });
 
     it('resolves the unhandled default for a wire no prefix owns', () => {
-        const maps = mapsWith([InteractionKind.Button, 'approve']);
+        const routes = routesWith([InteractionKind.Button, 'approve']);
 
-        // prefixOf reads an empty key out of a wire with no colon
-        expect(resolve(maps, component(2, 'other-app-id'))).toMatchObject({
+        // prefixOf reads an empty key out of a wire without a colon
+        expect(resolve(routes, component(2, 'other-app-id'))).toMatchObject({
             kind: 'button',
-            routeId: null,
-            attemptedKey: ''
+            route: '',
+            fallback: true
         });
     });
 });

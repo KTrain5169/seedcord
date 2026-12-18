@@ -11,16 +11,23 @@
   color: bca562
 - name: '📦 plugin-mongoose'
   color: 7fbc62
-- name: '📦 plugin-kysely-postgres'
+- name: '📦 plugin-kysely'
   color: 6fbc62
+- name: '📦 plugin-tasks'
+  color: 5fbc62
+- name: '📦 plugin-i18n'
+  color: 4fbc62
+- name: '📦 plugin-oauth'
+  color: 3fbc62
+- name: '📦 plugin-linked-roles'
+  color: 2fbc62
+- name: '📦 plugin-otel'
+  color: 1fbc62
 - name: '📦 custom-id'
   color: 8a62bc
   description: typed customId codec
 - name: '📦 errors'
   color: 6ebc62
-- name: '📦 rate-limiter'
-  color: 62bc6a
-  description: in-memory rate limiter and key helper
 - name: '📦 event-emitter'
   color: 62bcaa
   description: typed cross-runtime event emitter
@@ -50,9 +57,21 @@
 - name: '📦 eslint-utils'
   color: 6278bc
   description: Internal shared utilities for the eslint plugins
+- name: '📦 plugin-utils'
+  color: 6278bc
+  description: Internal code the first-party plugins share
+- name: '📦 prose'
+  color: 6278bc
+  description: The repo's prose rules, Vale styles and the write-time hook
+- name: '📦 brand'
+  color: 6278bc
+  description: Internal brand colors and site addresses
 - name: '📦 cli-prompts'
   color: 6278bc
   description: Internal Ink prompts both CLIs bundle
+- name: '📦 cli-templates'
+  color: 6278bc
+  description: Internal template reader and renderer for seedcord make
 - name: '📦 tsconfig'
   color: 6e62bc
 - name: '📦 tsdown-config'
@@ -69,12 +88,18 @@
 - name: '📦 docs-engine'
   color: bc6283
   description: docs parser, renderer, explorer
+- name: '📦 docs-search'
+  color: bc6283
+  description: guide and reference search
 - name: '🏠 home'
   color: bc9662
 - name: '🎓 guide'
   color: 6296bc
 - name: '📚 docs'
   color: 8762bc
+- name: '📈 telemetry'
+  color: 62bc8a
+  description: the Worker that receives CLI usage data
 - name: '🧪 tests'
   color: 62bc80
 - name: '🤖 ci'

@@ -1,13 +1,14 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vite-plus/test';
 
-import { ServerDevRuntime } from '#commands/dev/runtime/ServerDevRuntime';
+import { scratchPath } from '#tests/scratchPath';
 
-import { devContextFor } from './devConfigFor';
+import { devConfigFor } from './devConfigFor';
+import { startedServerRuntime } from './startedServerRuntime';
 
-const SCRATCH_ROOT = join(import.meta.dirname, '.build-fixture');
+const SCRATCH_ROOT = scratchPath('build-fixture');
 
 const TSCONFIG = {
     compilerOptions: {
@@ -34,22 +35,14 @@ async function writeProject(dir: string): Promise<void> {
 }
 
 describe('dev runtime against a project that declares tsconfig paths', () => {
-    const runtimes: ServerDevRuntime[] = [];
-
-    afterAll(async () => {
-        await Promise.all(runtimes.map((runtime) => runtime.stop()));
-        await rm(SCRATCH_ROOT, { recursive: true, force: true });
-    });
+    afterAll(() => rm(SCRATCH_ROOT, { recursive: true, force: true }));
 
     it('resolves an aliased import through the module runner', async () => {
         await mkdir(SCRATCH_ROOT, { recursive: true });
         const dir = await mkdtemp(join(SCRATCH_ROOT, 'dev-'));
         await writeProject(dir);
 
-        const runtime = new ServerDevRuntime();
-        runtimes.push(runtime);
-
-        await runtime.start(devContextFor(dir, 'index.ts'));
+        await using runtime = await startedServerRuntime(devConfigFor(dir, 'index.ts'));
         const { module } = await runtime.loadEntry();
 
         expect(module).toMatchObject({ value: 'aliased' });

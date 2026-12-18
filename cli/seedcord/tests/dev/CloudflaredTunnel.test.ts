@@ -1,7 +1,8 @@
 import { EventEmitter } from 'node:events';
 
 import { isSeedcordError, SeedcordErrorCode } from '@seedcord/errors';
-import { describe, expect, it, vi } from 'vitest';
+import { HttpStatus } from '@seedcord/utils/internal/http';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 import { CloudflaredTunnel } from '#commands/dev/tunnel/CloudflaredTunnel';
 
@@ -28,7 +29,11 @@ function fakeChild(): ChildProcess & { killed: string[] } {
 // the metrics server hands over a hostname, and the public url answers the probe as a seedcord bot
 function answering(hostname = 'abc.trycloudflare.com'): TunnelDeps['fetch'] {
     return (url) =>
-        Promise.resolve(url.startsWith('https://') ? new Response(null, { status: 401 }) : Response.json({ hostname }));
+        Promise.resolve(
+            url.startsWith('https://')
+                ? new Response(null, { status: HttpStatus.Unauthorized })
+                : Response.json({ hostname })
+        );
 }
 
 function deps(overrides: Partial<TunnelDeps> = {}): TunnelDeps {
@@ -49,7 +54,7 @@ async function caught(promise: Promise<unknown>): Promise<unknown> {
 }
 
 describe('CloudflaredTunnel', () => {
-    it('survives a spawn failure', async () => {
+    it('rejects with CliTunnelUrlUnavailable on a spawn failure', async () => {
         const child = fakeChild();
         const tunnel = new CloudflaredTunnel(
             deps({
@@ -105,7 +110,9 @@ describe('CloudflaredTunnel', () => {
         const tunnel = new CloudflaredTunnel(
             deps({
                 fetch: (url) =>
-                    Promise.resolve(url.startsWith('https://') ? new Response(null, { status: 401 }) : quick())
+                    Promise.resolve(
+                        url.startsWith('https://') ? new Response(null, { status: HttpStatus.Unauthorized }) : quick()
+                    )
             }),
             BINARY,
             LOST
@@ -123,7 +130,7 @@ describe('CloudflaredTunnel', () => {
         expect(isSeedcordError(error, undefined, SeedcordErrorCode.CliTunnelUrlUnavailable)).toBe(true);
     });
 
-    // our resolver is not the one discord uses, so a silent probe still gets the url written
+    // a silent probe still gets the url written because our resolver is not the one discord uses
     it('reports the url when the hostname never answers as this bot', async () => {
         const fetch = vi.fn<TunnelDeps['fetch']>((url) =>
             url.startsWith('https://')
@@ -182,7 +189,7 @@ describe('CloudflaredTunnel', () => {
         expect(lost).toHaveBeenCalledOnce();
     });
 
-    it('stays quiet when stop kills the child', async () => {
+    it("doesn't report a loss when stop kills the child", async () => {
         const child = fakeChild();
         const lost = vi.fn();
         const tunnel = new CloudflaredTunnel(deps({ spawn: () => child }), BINARY, lost);

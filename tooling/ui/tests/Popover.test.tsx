@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vite-plus/test';
 
 import { Popover, PopoverArrow, PopoverContent, PopoverTrigger } from '#src/Popover';
 
@@ -84,7 +84,7 @@ describe('Popover portal vs inline render', () => {
 });
 
 describe('Popover controlled vs uncontrolled', () => {
-    it('controlled: open is driven by parent state and onOpenChange fires', async () => {
+    it('controlled: open is driven by parent state and onOpenChange is called', async () => {
         const user = userEvent.setup();
         const changes: boolean[] = [];
         function Controlled(): ReactElement {

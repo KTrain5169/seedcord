@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { ChangesetRule } from '#src/release/ChangesetRule';
 
@@ -33,6 +33,25 @@ describe('ChangesetRule bump types', () => {
         const found = rule.violations('big.md', changeset("'@seedcord/core': major", 'A thing changed.'));
 
         expect(found).toEqual([{ file: 'big.md', reason: 'pre-1.0-major', detail: '@seedcord/core' }]);
+    });
+
+    it('accepts a major bump that takes a 0.x package to 1.0.0', () => {
+        const rule = new ChangesetRule(PACKAGES);
+
+        const summary = '`@seedcord/core` is now stable at 1.0.0.';
+
+        expect(rule.violations('stable.md', changeset("'@seedcord/core': major", summary))).toEqual([]);
+    });
+
+    it('flags a major bump past 1.0 without the breaking marker', () => {
+        const rule = new ChangesetRule(PACKAGES);
+
+        const found = rule.violations(
+            'v3.md',
+            changeset("'@seedcord/eslint-config': major", 'Dropped the `legacy` preset.')
+        );
+
+        expect(found).toEqual([{ file: 'v3.md', reason: 'unmarked-major', detail: '@seedcord/eslint-config' }]);
     });
 
     it('accepts a major bump on a package past 1.0', () => {
@@ -176,6 +195,22 @@ describe('ChangesetRule breaking marker', () => {
         ]);
     });
 
+    it('flags the marker on a minor once the package is past 1.0', () => {
+        const rule = new ChangesetRule(PACKAGES);
+        const text = changeset("'@seedcord/eslint-config': minor", '**BREAKING:** Dropped the `legacy` preset.');
+
+        expect(rule.violations('minor.md', text)).toEqual([
+            { file: 'minor.md', reason: 'breaking-minor', detail: '@seedcord/eslint-config' }
+        ]);
+    });
+
+    it('accepts the marker on a minor while the package is a 1.0.0 release candidate', () => {
+        const rule = new ChangesetRule(new Map([['@seedcord/http', '1.0.0-rc.2']]));
+        const text = changeset("'@seedcord/http': minor", '**BREAKING:** Renamed `a` to `b`.');
+
+        expect(rule.violations('rc.md', text)).toEqual([]);
+    });
+
     it('flags the underscore spellings of the marker', () => {
         const rule = new ChangesetRule(PACKAGES);
 
@@ -276,30 +311,14 @@ describe('ChangesetRule length', () => {
     });
 });
 
-describe('ChangesetRule punctuation', () => {
+describe('ChangesetRule semicolons', () => {
     const rule = new ChangesetRule(PACKAGES);
 
-    it('flags an em dash', () => {
-        const summary = 'The client retries on 429 — up to three times.';
-
-        expect(rule.violations('dash.md', changeset("'@seedcord/core': minor", summary))).toEqual([
-            { file: 'dash.md', reason: 'banned-punctuation', detail: '—' }
-        ]);
-    });
-
-    it('flags an en dash', () => {
-        const summary = 'The window covers 5–10 seconds.';
-
-        expect(rule.violations('en.md', changeset("'@seedcord/core': minor", summary))).toEqual([
-            { file: 'en.md', reason: 'banned-punctuation', detail: '–' }
-        ]);
-    });
-
     it('flags a semicolon', () => {
-        const summary = 'The cache is keyed by file; a rename lands as a fresh entry.';
+        const summary = 'The cache is keyed by file; a rename adds a fresh entry.';
 
         expect(rule.violations('semi.md', changeset("'@seedcord/core': minor", summary))).toEqual([
-            { file: 'semi.md', reason: 'banned-punctuation', detail: ';' }
+            { file: 'semi.md', reason: 'semicolon', detail: ';' }
         ]);
     });
 
@@ -307,32 +326,6 @@ describe('ChangesetRule punctuation', () => {
         const summary = 'Reading `a; b` now returns the matched route.';
 
         expect(rule.violations('span.md', changeset("'@seedcord/core': minor", summary))).toEqual([]);
-    });
-});
-
-describe('ChangesetRule banned words', () => {
-    const rule = new ChangesetRule(PACKAGES);
-
-    it('flags a hype word', () => {
-        const summary = 'The dispatcher is more performant now.';
-
-        expect(rule.violations('hype.md', changeset("'@seedcord/core': minor", summary))).toEqual([
-            { file: 'hype.md', reason: 'banned-word', detail: 'performant' }
-        ]);
-    });
-
-    it('flags a reader-reaction opener', () => {
-        const summary = 'Worth noting that the bag now carries the route.';
-
-        expect(rule.violations('note.md', changeset("'@seedcord/core': minor", summary))).toEqual([
-            { file: 'note.md', reason: 'banned-word', detail: 'worth noting' }
-        ]);
-    });
-
-    it('reads a banned word inside a longer word as prose', () => {
-        const summary = 'The leverages field on the payout record now parses.';
-
-        expect(rule.violations('sub.md', changeset("'@seedcord/core': minor", summary))).toEqual([]);
     });
 });
 

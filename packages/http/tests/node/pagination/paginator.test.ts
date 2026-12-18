@@ -1,11 +1,14 @@
-import { DispatchContext } from '@seedcord/core';
+import { DispatchContext, serializeReply } from '@seedcord/core/internal';
+import { HostReader } from '@seedcord/types/internal';
 import { ComponentType, InteractionResponseType, MessageFlags } from 'discord-api-types/v10';
-import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vite-plus/test';
 
+import { httpReader } from '#handlers/httpReader';
 import { ReplySender } from '#reply/ReplySender';
 import { ButtonRoute } from '#src/index';
 import { Paginator } from '#src/pagination/Paginator';
 import { ArraySource } from '#src/pagination/sources';
+import { built } from '#tests/helpers/built';
 import { stubBus } from '#tests/helpers/fixtures';
 
 import type { RepliableHandler } from '#handlers/RepliableHandler';
@@ -22,7 +25,7 @@ import type {
     APIMessageComponentButtonInteraction
 } from 'discord-api-types/v10';
 
-const dispatch = new DispatchContext('test:probe');
+const dispatch = new DispatchContext('slash', 'probe');
 
 const APP_ID = '111';
 const TOKEN = 'tok';
@@ -41,20 +44,26 @@ function pagerFor(ephemeral?: boolean): Paginator<string, 'letters'> {
     });
 }
 
-// the guild payload, the DM arm of contextOf drops member and guild_id for a top-level user
 function guildPayload(): Repliables {
     // justified: the paginator reads only the guild id and the acting user off the payload
     return { guild_id: 'g1', member: { user: { id: 'u1' } } } as unknown as Repliables;
 }
 function dmPayload(): Repliables {
-    // justified: same, a DM payload carries neither member nor guild_id
+    // justified: same, a DM payload has neither member nor guild_id
     return { user: { id: 'u2' } } as unknown as Repliables;
 }
 
-function stubHandler(post: ReturnType<typeof vi.fn>, interaction = guildPayload()): RepliableHandler<Repliables> {
-    const core = { bus: stubBus() } as Core;
+function stubHandler(
+    post: ReturnType<typeof vi.fn>,
+    interaction = guildPayload(),
+    isEphemeralByDefault = true
+): RepliableHandler<Repliables> {
+    const core = { bus: stubBus(), [HostReader]: httpReader } as Core;
+    const dispatch = new DispatchContext('slash', 'page');
     // justified: the fixture implements only the REST surface ReplySender reads
-    const sender = new ReplySender(ref, { post } as unknown as REST, new DispatchContext('slash:page'), core.bus);
+    const sender = new ReplySender(ref, { post } as unknown as REST, dispatch, core.bus, {
+        ephemeral: isEphemeralByDefault
+    });
     // justified: start reads only these three members off the handler
     return {
         core,
@@ -80,14 +89,14 @@ function textLines(container?: APIContainerComponent): string[] {
 }
 
 describe('http Paginator.start', () => {
-    it('sends page 0 with the components-v2 flag', async () => {
+    it('sends page 0 as ephemeral with the components-v2 flag', async () => {
         const post = vi.fn().mockResolvedValue({ resource: { message: { id: 'm-1' } } });
 
         await pagerFor().start(stubHandler(post));
 
         const { data } = callbackBody(post);
         expect((data?.flags ?? 0) & MessageFlags.IsComponentsV2).toBeTruthy();
-        expect((data?.flags ?? 0) & MessageFlags.Ephemeral).toBeFalsy();
+        expect((data?.flags ?? 0) & MessageFlags.Ephemeral).toBeTruthy();
         expect(textLines(data?.components?.[0])).toEqual(['a\nb']);
     });
 
@@ -99,10 +108,18 @@ describe('http Paginator.start', () => {
         expect(textLines(callbackBody(post).data?.components?.[0])).toEqual(['e']);
     });
 
-    it('honors an ephemeral paginator', async () => {
+    it("follows the bot default when the paginator doesn't set ephemeral", async () => {
         const post = vi.fn().mockResolvedValue({ resource: { message: { id: 'm-1' } } });
 
-        await pagerFor(true).start(stubHandler(post));
+        await pagerFor().start(stubHandler(post, guildPayload(), false));
+
+        expect((callbackBody(post).data?.flags ?? 0) & MessageFlags.Ephemeral).toBe(0);
+    });
+
+    it('keeps an ephemeral paginator private on a bot that defaults to public', async () => {
+        const post = vi.fn().mockResolvedValue({ resource: { message: { id: 'm-1' } } });
+
+        await pagerFor(true).start(stubHandler(post, guildPayload(), false));
 
         expect((callbackBody(post).data?.flags ?? 0) & MessageFlags.Ephemeral).toBeTruthy();
     });
@@ -143,12 +160,12 @@ describe('http Paginator custom source', () => {
 });
 
 describe('http Paginator.page', () => {
-    it('renders the requested page and sends nothing', async () => {
+    it('renders the requested page without sending it', async () => {
         const post = vi.fn().mockResolvedValue({ resource: { message: { id: 'm-1' } } });
 
         const reply = await pagerFor().page(stubHandler(post), 1);
 
-        expect(textLines(reply.components[0]?.toJSON() as APIContainerComponent)).toEqual(['c\nd']);
+        expect(textLines(serializeReply(reply, 'test').components[0] as APIContainerComponent)).toEqual(['c\nd']);
         expect(post).not.toHaveBeenCalled();
     });
 });
@@ -207,9 +224,9 @@ describe('http Paginator nav handler', () => {
         const post = vi.fn().mockResolvedValue({});
         const patch = vi.fn().mockResolvedValue({ id: 'm-1' });
         // justified: the nav handler reads rest and the bus
-        const core = { rest: { post, patch }, bus: stubBus() } as unknown as Core;
+        const core = { rest: { post, patch }, bus: stubBus(), [HostReader]: httpReader } as unknown as Core;
 
-        await new LettersNav(navEvent(pager.cursor.encode({ page: 2, slot: 0 })), core, dispatch).execute();
+        await built(LettersNav, navEvent(pager.cursor.encode({ page: 2, slot: 0 })), core, dispatch).execute();
 
         expect(post).toHaveBeenCalledOnce();
         expect(post.mock.calls[0]?.[0]).toBe(CALLBACK_ROUTE);

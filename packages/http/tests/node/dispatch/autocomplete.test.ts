@@ -2,7 +2,8 @@ import 'reflect-metadata';
 
 import { defineGate, InteractionKind, Notice } from '@seedcord/core';
 import { GatedMetadataKey } from '@seedcord/core/internal';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { HttpStatus } from '@seedcord/utils/internal/http';
+import { beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import { AutocompleteHandler } from '#handlers/interaction/AutocompleteHandler';
 import { restClients } from '#tests/helpers/restClients';
@@ -17,7 +18,7 @@ class TestNotice extends Notice {
         super('refused');
     }
 
-    public render(_ctx: RenderContext): ReplyResponse {
+    public override render(_ctx: RenderContext): ReplyResponse {
         return { components: [] };
     }
 }
@@ -28,6 +29,7 @@ function autocompletePayload(name: string): object {
         id: 'int-1',
         application_id: 'app-1',
         token: 'tok',
+        user: { id: 'u-1', username: 'someone' },
         data: { type: 1, name, options: [{ type: 3, name: 'query', value: 'ap', focused: true }] }
     };
 }
@@ -64,7 +66,7 @@ describe('autocomplete dispatch', () => {
         const response = await handle(await signedRequest(signer, autocompletePayload('search')), ctx);
         await ctx.settled();
 
-        expect(response.status).toBe(202);
+        expect(response.status).toBe(HttpStatus.Accepted);
         const { route, body } = firstPost();
         expect(route).toBe('/interactions/int-1/tok/callback');
         expect(body.type).toBe(8);
@@ -91,7 +93,7 @@ describe('autocomplete dispatch', () => {
         const response = await handle(await signedRequest(signer, autocompletePayload('search')), ctx);
         await ctx.settled();
 
-        expect(response.status).toBe(202);
+        expect(response.status).toBe(HttpStatus.Accepted);
         expect(didExecute).toBe(true);
         const { body } = firstPost();
         expect(body.type).toBe(8);

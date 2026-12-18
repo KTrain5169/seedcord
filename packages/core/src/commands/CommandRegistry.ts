@@ -1,13 +1,13 @@
 import { SlashCommandBuilder } from '@discordjs/builders';
-import { SeedcordErrorCode, paint } from '@seedcord/errors';
-import { SeedcordError } from '@seedcord/errors/internal';
+import { paint } from '@seedcord/errors';
+import { displayPath } from '@seedcord/errors/internal';
 import { Logger } from '@seedcord/logger';
-import { formatFilePath, importFiles } from '@seedcord/utils';
-import { botFolder } from '@seedcord/utils/internal';
-import { Envapter } from 'envapt';
+import { HostPlugins } from '@seedcord/types/internal';
+import { formatFilePath } from '@seedcord/utils';
+import { botFolder, KeyedQueue } from '@seedcord/utils/internal';
 
 import { getDevChannel } from '#hmr/devChannel';
-import { HmrModuleHandler } from '#hmr/HmrModuleHandler';
+import { FolderExports } from '#hmr/FolderExports';
 import { CommandInjector } from '#src/commands/CommandInjector';
 import { contextMenuLeaves } from '#src/commands/contextMenuLeaves';
 import { DeployReporter } from '#src/commands/DeployReporter';
@@ -18,7 +18,6 @@ import { planDeploy } from '#src/commands/planDeploy';
 import { putCommands } from '#src/commands/putCommands';
 import { readCommands } from '#src/commands/readCommands';
 import { GLOBAL_ID, scopeIdsOf } from '#src/commands/scopes';
-import { slashRouteLeaves } from '#src/commands/slashRouteLeaves';
 import { CommandMetadataKey } from '#src/metadataKeys';
 import { PublishDefault } from '#subscribers/publishDefault';
 
@@ -27,6 +26,7 @@ import type { CoreBase } from '#interfaces/CoreBase';
 import type { ContextMenuLeaves } from '#src/commands/contextMenuLeaves';
 import type { DeployTarget } from '#src/commands/deployTarget';
 import type { CommandCtor } from '#src/commands/isCommandClass';
+import type { LinkedCommands } from '#src/commands/linkCommands';
 import type { CommandBody, CommandScopes } from '#src/commands/putCommands';
 import type { ScopeId } from '#src/commands/scopes';
 import type { CommandBuilder, DeployResult } from '#src/commands/types';
@@ -35,7 +35,7 @@ import type { AllSubscriptions } from '#subscribers/types/Subscriptions';
 import type { HmrAware, HmrUpdateEvent } from '@seedcord/types';
 import type { APIApplicationCommand } from 'discord-api-types/v10';
 
-type CommandArtifact = DeployTarget & { name: string };
+type RegisteredCommand = DeployTarget & { name: string };
 
 // gateway's and http's InteractionDispatcher both fit this
 interface RouteWarnings {
@@ -45,7 +45,12 @@ interface RouteWarnings {
 
 interface DeployHooks {
     routes?: RouteWarnings | undefined;
-    check?: (commands: CommandBuilder[]) => void;
+    check?: (commands: readonly CommandBody[]) => void;
+}
+
+interface PreparedCommands {
+    readonly scopes: CommandScopes;
+    readonly commands: readonly CommandBody[];
 }
 
 // discord's global command bucket allows 2 PUTs a minute
@@ -63,42 +68,35 @@ export class CommandRegistry implements Initializeable, HmrAware {
 
     public readonly scopedCommands = new Map<ScopeId, CommandBuilder[]>();
 
-    private readonly ctorToCommand = new Map<CommandCtor, CommandArtifact>();
+    private readonly ctorToCommand = new Map<CommandCtor, RegisteredCommand>();
 
-    // batched during bulk load. A reload reports on the hmr channel instead
+    // startup logs these as one list. FolderExports logs each reloaded file on the hmr channel
     private loading = false;
     private readonly loadedCommands: { name: string; from: string; kind: 'slash command' | 'context menu' }[] = [];
 
-    private readonly hmrHandler?: HmrModuleHandler<CommandCtor, void, CommandArtifact | undefined>;
-    private readonly pendingEvents = new Map<string, HmrUpdateEvent>();
+    private readonly commandFiles: FolderExports<CommandCtor>;
+    private readonly promptedSources = new Set<string>();
+    private readonly pendingSaves = new Map<string, HmrUpdateEvent>();
+    private readonly deploys = new KeyedQueue();
     private readonly injector = new CommandInjector();
     private readonly lastDeploy = new LastDeploy();
     private readonly reporter = new DeployReporter(this.logger);
 
-    private readonly dir: string;
+    private readonly dir: string | undefined;
     private readonly configuredGuilds: readonly string[];
 
     public constructor(private readonly core: CoreBase) {
-        const { commands } = core.config.bot;
-        if (!commands.path) {
-            throw new SeedcordError(SeedcordErrorCode.CoreControllerPathMissing, ['CommandRegistry', 'commands']);
-        }
-        this.dir = commands.path;
-        this.configuredGuilds = commands.guilds ?? [];
-
-        if (!Envapter.isDevelopment && !Envapter.isTest) return;
-        this.hmrHandler = new HmrModuleHandler<CommandCtor, void, CommandArtifact | undefined>({
-            handlersDir: this.dir,
-            isHandler: isCommandClass,
-            registerHandler: this.registerCommand.bind(this),
-            unregisterHandler: this.unregisterCommand.bind(this),
-            getArtifacts: this.getArtifacts.bind(this),
-            logger: this.logger
+        const { path, guilds = [] } = core.config.bot.commands ?? {};
+        this.dir = path;
+        this.configuredGuilds = guilds;
+        this.commandFiles = new FolderExports({
+            dir: this.dir,
+            is: isCommandClass,
+            register: this.registerCommand.bind(this),
+            unregister: this.unregisterCommand.bind(this),
+            logger: this.logger,
+            host: core
         });
-    }
-
-    private getArtifacts(ctor: CommandCtor): CommandArtifact | undefined {
-        return this.ctorToCommand.get(ctor);
     }
 
     /** @internal */
@@ -109,15 +107,17 @@ export class CommandRegistry implements Initializeable, HmrAware {
         this.loading = true;
         this.loadedCommands.length = 0;
         try {
-            await this.loadCommands(this.dir);
+            await this.commandFiles.load();
         } finally {
             this.loading = false;
         }
+        if (this.commandFiles.inUse) this.reportLoad();
 
-        this.reportLoad();
-
+        // a plugin that seedcord dev reloads can add the bot's first command
         getDevChannel()?.on('seedcord:refresh-commands', (data) => {
-            void this.refresh(data.shouldRefresh);
+            this.refresh(data.shouldRefresh).catch((error: unknown) => {
+                this.logger.error('Failed to refresh commands', error);
+            });
         });
     }
 
@@ -128,7 +128,10 @@ export class CommandRegistry implements Initializeable, HmrAware {
             'Loaded commands',
             {
                 global: this.scopedCommands.get(GLOBAL_ID)?.length ?? 0,
-                'guild groups': [...this.scopedCommands.keys()].filter((scope) => scope !== GLOBAL_ID).length
+                'guild groups': this.scopedCommands
+                    .keys()
+                    .filter((scope) => scope !== GLOBAL_ID)
+                    .toArray().length
             },
             'debug'
         );
@@ -151,45 +154,58 @@ export class CommandRegistry implements Initializeable, HmrAware {
     }
 
     /** @internal */
-    public async refresh(shouldRefresh = true): Promise<void> {
+    public refresh(shouldRefresh = true): Promise<void> {
+        const answeredEvents = [...this.pendingSaves.values()];
+        this.pendingSaves.clear();
+        this.promptedSources.clear();
+
+        return this.afterRunningDeploy(() => this.applyEvents(answeredEvents, shouldRefresh));
+    }
+
+    private afterRunningDeploy<TResult>(task: () => Promise<TResult>): Promise<TResult> {
+        return this.deploys.run('commands', task);
+    }
+
+    private async applyEvents(events: readonly HmrUpdateEvent[], shouldRefresh: boolean): Promise<void> {
         if (!shouldRefresh) {
             this.logger.debug(paint.italic('Command refresh cancelled.'));
-            this.pendingEvents.clear();
             return;
         }
 
         this.logger.debug(paint.italic('Refreshing commands...'));
-        for (const event of this.pendingEvents.values()) {
-            await this.hmrHandler?.handle(event);
+        for (const event of events) {
+            await this.commandFiles.handle(event);
         }
-        this.pendingEvents.clear();
         await this.setCommands();
     }
 
     /** @internal */
     public async onHmr(event: HmrUpdateEvent): Promise<void> {
-        if (botFolder(this.dir).holds(event.file)) {
-            this.pendingEvents.delete(event.file);
-            this.pendingEvents.set(event.file, event);
-            getDevChannel()?.send('seedcord:commands-update-prompt', {
-                files: [...this.pendingEvents.keys()].map((f) => formatFilePath(f))
-            });
-        } else {
-            await this.hmrHandler?.handle(event);
+        const prompted = this.commandFiles.changedContributions();
+        const inFolder = this.dir !== undefined && botFolder(this.dir).holds(event.file);
+        if (inFolder || this.core[HostPlugins].readsCommandFile(event.file)) {
+            prompted.push(event.file);
         }
+        if (prompted.length === 0) {
+            await this.commandFiles.handle(event);
+            return;
+        }
+        // each prompt restarts seedcord dev's refresh countdown. An unrelated save would delay the deploy
+        const addsToPrompt = prompted.some((source) => source === event.file || !this.promptedSources.has(source));
+        for (const source of prompted) this.promptedSources.add(source);
+        // refresh() replays saves in this order. a command can move from one saved file to another
+        this.pendingSaves.delete(event.file);
+        this.pendingSaves.set(event.file, event);
+        if (!addsToPrompt) return;
+        getDevChannel()?.send('seedcord:commands-update-prompt', {
+            files: this.promptedSources
+                .values()
+                .map((f) => formatFilePath(f))
+                .toArray()
+        });
     }
 
-    private async loadCommands(dir: string): Promise<void> {
-        for await (const { fullPath, relativePath, imported } of importFiles(dir)) {
-            for (const exported of Object.values(imported)) {
-                if (!isCommandClass(exported)) continue;
-                this.registerCommand(exported, relativePath);
-                this.hmrHandler?.trackHandler(fullPath, exported);
-            }
-        }
-    }
-
-    private registerCommand(Ctor: CommandCtor, rel: string): void {
+    private registerCommand(Ctor: CommandCtor, from: string): void {
         const meta = Reflect.getMetadata(CommandMetadataKey, Ctor) as CommandMeta | undefined;
 
         if (!meta) return;
@@ -209,12 +225,12 @@ export class CommandRegistry implements Initializeable, HmrAware {
         this.ctorToCommand.set(Ctor, { name: comp.name, ...target });
 
         if (this.loading) {
-            this.loadedCommands.push({ name: comp.name, from: formatFilePath(rel), kind });
+            this.loadedCommands.push({ name: comp.name, from: displayPath(from), kind });
         }
     }
 
-    private unregisterCommand(ctor: CommandCtor, artifacts?: CommandArtifact): void {
-        const info = artifacts ?? this.ctorToCommand.get(ctor);
+    private unregisterCommand(ctor: CommandCtor): void {
+        const info = this.ctorToCommand.get(ctor);
         if (!info) return;
 
         for (const scope of scopeIdsOf(info)) {
@@ -228,18 +244,30 @@ export class CommandRegistry implements Initializeable, HmrAware {
     /** @internal */
     public async deploy(signal: AbortSignal, { routes, check }: DeployHooks): Promise<void> {
         await this.init();
-        check?.(this.allCommands());
-        await this.setCommands(signal);
-        routes?.warnUnhandledRoutes(this.routeLeaves());
-        routes?.warnUnhandledContextMenuRoutes(this.contextMenuLeaves());
+        // skipped when the bot doesn't have a commands folder or plugin commands. it may deploy its own way
+        if (!this.commandFiles.inUse) return;
+        const { linked, commands } = await this.afterRunningDeploy(async () => {
+            const prepared = await this.prepare();
+            check?.(prepared.commands);
+            return { linked: await this.deployPrepared(prepared, signal), commands: prepared.commands };
+        });
+        routes?.warnUnhandledRoutes(Object.keys(linked.commands));
+        routes?.warnUnhandledContextMenuRoutes(contextMenuLeaves(commands));
     }
 
     /** @internal */
-    public async setCommands(signal?: AbortSignal): Promise<DeployResult> {
+    public async setCommands(signal?: AbortSignal): Promise<void> {
+        await this.deployPrepared(await this.prepare(), signal);
+    }
+
+    private async deployPrepared(
+        { scopes, commands }: PreparedCommands,
+        signal?: AbortSignal
+    ): Promise<LinkedCommands> {
         // read here because gateway assigns core.rest after this registry is constructed
         const { rest, applicationId } = this.core;
         const last = await this.lastDeploy.read(applicationId, signal);
-        const plan = await planDeploy(this.commandBodies(), last?.scopes, (unchanged) =>
+        const plan = await planDeploy(scopes, last?.scopes, (unchanged) =>
             readCommands(unchanged, { rest, applicationId, signal })
         );
         await this.reporter.readGuildNames(rest, [...plan.toPut.keys(), ...plan.skipped], signal);
@@ -256,29 +284,27 @@ export class CommandRegistry implements Initializeable, HmrAware {
         const result: DeployResult = new Map([...plan.onDiscord, ...put]);
         this.lastDeploy.save({ applicationId, scopes: plan.hashes });
 
-        this.injector.inject(result, this.allCommands());
+        const linked = this.injector.inject(result, commands);
         this.core.bus[PublishDefault]('commandsDeployed', deployedPayload(result));
-        return result;
+        return linked;
     }
 
-    private commandBodies(): CommandScopes {
+    // prepareCommands gets each command once because every scope shares one body per builder
+    private async prepare(): Promise<PreparedCommands> {
+        const bodies = new Map<CommandBuilder, CommandBody>();
+        const bodyOf = (command: CommandBuilder): CommandBody => {
+            const body = bodies.get(command) ?? command.toJSON();
+            bodies.set(command, body);
+            return body;
+        };
         // a guild-only start keeps the global commands another deploy put there
         const deployable = this.scopedCommands
             .entries()
             .filter(([scope, commands]) => scope !== GLOBAL_ID || commands.length > 0);
-        return new Map(deployable.map(([scope, commands]) => [scope, commands.map((c) => c.toJSON())]));
-    }
-
-    private allCommands(): CommandBuilder[] {
-        return [...this.scopedCommands.values()].flat();
-    }
-
-    private routeLeaves(): Set<string> {
-        return slashRouteLeaves(this.allCommands());
-    }
-
-    private contextMenuLeaves(): ContextMenuLeaves {
-        return contextMenuLeaves(this.allCommands().map((command) => command.toJSON()));
+        const scopes = new Map(deployable.map(([scope, commands]) => [scope, commands.map(bodyOf)]));
+        const commands = [...bodies.values()];
+        await this.core[HostPlugins].prepareCommands(commands);
+        return { scopes, commands };
     }
 }
 

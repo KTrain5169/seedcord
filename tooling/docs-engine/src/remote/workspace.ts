@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { HttpStatus } from '@seedcord/utils/internal/http';
+
 import { IndexLoader } from '#remote/IndexLoader';
 import { indexUrlOverride, resolveIndexUrl } from '#src/constants';
 
@@ -11,13 +13,13 @@ export async function fetchFileOrUrl(url: string): Promise<Response> {
 
     try {
         const body = await readFile(fileURLToPath(url), 'utf8');
-        return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
+        return new Response(body, { status: HttpStatus.Ok, headers: { 'content-type': 'application/json' } });
     } catch {
-        return new Response(null, { status: 404 });
+        return new Response(null, { status: HttpStatus.NotFound });
     }
 }
 
-// each site runs from apps/<name>, two levels below what pnpm docs:local writes
+// each site runs from apps/<name>, two levels below what vp run docs:local writes
 function localIndexPath(): string {
     return path.resolve(process.cwd(), '../../generated/artifacts/index.json');
 }

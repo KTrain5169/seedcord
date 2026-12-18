@@ -1,5 +1,89 @@
 # @seedcord/types
 
+## 1.0.0-rc.0
+
+### 💥 Major (breaking)
+
+- `subscribers`, `bot.interactions`, `bot.commands`, and a gateway bot's `bot.events` are now optional, and none of them takes `path: null` anymore. Delete `path: null`, and delete the whole key when nothing else is left in it. ([#500](https://github.com/seedcord/seedcord/pull/500))
+
+## 0.18.0
+
+### ✨ Minor
+
+- A log sink's `dispose()` can now return a promise, and a node bot waits for it before it exits. `WinstonFileSink` uses this to finish writing its file. ([`a1566f9`](https://github.com/seedcord/seedcord/commit/a1566f96deb0b954caac2e0ce5e0ae03d673e238))
+- Added `ContributedClass`, the type of the classes in a plugin's new `contributes` field. ([#484](https://github.com/seedcord/seedcord/pull/484))
+- Added `KvVersionedDriver`, a `KvDriver` whose `setIf()` and `deleteIf()` change a key only while it still has the version that `getVersioned()` read. ([#493](https://github.com/seedcord/seedcord/pull/493))
+- Added the `console` and `file` keys to `LoggerConfig` and to each channel's override. `ILogSink` now takes its `kind` as a type parameter, like `ILogSink<'console'>`, and `sinks` only takes sinks whose `kind` isn't `'console'`. ([#491](https://github.com/seedcord/seedcord/pull/491))
+
+### 🩹 Patch
+
+- Updated the license year to 2027 and added credits to the README. ([`4a1637a`](https://github.com/seedcord/seedcord/commit/4a1637a132fa7559cb0582437af284e60dfabf7b))
+
+## 0.17.0
+
+### 💥 Breaking
+
+- The `health` log channel is now `server`. ([#472](https://github.com/seedcord/seedcord/pull/472))
+- `port` and `healthCheck` are now one `server` block on gateway and node http bots, like `server: { port: 8080, health: '/healthz' }`. `healthCheck: false` becomes `server: { health: false }`, and `port: false` becomes `server: { port: false }`. A gateway bot's server now listens on port 3000 by default, where it used 6967. ([#472](https://github.com/seedcord/seedcord/pull/472))
+- Removed `TypedOmit`, `TypedExclude`, and `TypedExtract` in favor of `Except`, `ExcludeStrict`, and `ExtractStrict` from `type-fest`. Removed `Tail` in favor of `ArrayTail` from `type-fest`. Removed `FilterUnionByProperty`, `StringStartsWith`, `StringEndsWith`, and `StringContains` in favor of TypeScript's `Extract`. ([#453](https://github.com/seedcord/seedcord/pull/453))
+
+### ✨ Minor
+
+- Added the `server.url` config key, for the address people reach the bot at. ([#472](https://github.com/seedcord/seedcord/pull/472))
+- Added `bot.interactions.ephemeral`. Set it to `false` to make replies public by default. ([#459](https://github.com/seedcord/seedcord/pull/459), thanks [@camdzic](https://github.com/camdzic))
+- Added the types for a plugin's `dispatchMembers`. ([#456](https://github.com/seedcord/seedcord/pull/456))
+
+### 🩹 Patch
+
+- `config.bot.emojis` now holds only the emojis that don't have a file in your emojis folder, and `EmojiMap` covers both. ([#474](https://github.com/seedcord/seedcord/pull/474))
+- `InteractionsConfig` now has an `unhandled` field, typed by each transport as its own handler class. ([`26be090`](https://github.com/seedcord/seedcord/commit/26be0906bb63c31635b98b6dc231df94bb35a900))
+- Reworded error messages, CLI output, and TSDoc in plainer English. ([#449](https://github.com/seedcord/seedcord/pull/449))
+- Replaced hand-written types and helpers with the ones from `type-fest` and `es-toolkit`. ([#453](https://github.com/seedcord/seedcord/pull/453))
+
+## 0.16.2
+
+### 🩹 Patch
+
+- `bus.on()`, `bus.once()` and `ILogSink.onLog` now take a callback that can return anything, so an async one no longer trips `no-misused-promises` and a one-liner like `(data) => seen.push(data)` still compiles. ([#442](https://github.com/seedcord/seedcord/pull/442))
+- Removed the `node` field from `ILogSink` and the winston sinks, since nothing ever read it. ([#442](https://github.com/seedcord/seedcord/pull/442))
+
+## 0.16.1
+
+### 🩹 Patch
+
+- Fixed `seedcord dev` losing a handler with no error when you saved it after Vite reloaded every module, like after adding a new dependency. Dev now asks for a restart when that reload happens, and it warns when a saved file loses its last handler. ([`a2f3de2`](https://github.com/seedcord/seedcord/commit/a2f3de280818e2eb23d9b75f9cadc8b9f845025c))
+
+## 0.16.0
+
+### 💥 Breaking
+
+- `config.store` is now `config.kv`, and your handlers and plugins read it through `core.kv` and `this.kv`. Leave it out to keep everything in memory, or pass a `KeyvDriver`, an `UnstorageDriver`, or your own driver. Import `buildKey` from your transport package, and rename any plugin attached as `kv`. ([#429](https://github.com/seedcord/seedcord/pull/429))
+- Plugin `init()`, `ready()`, `dispose()` and `onHmr()`, handler `execute()`, and middleware `after()` can now return without a promise. Code that calls one of them directly and chains `.then()` must `await` it or wrap it in `Promise.resolve()`. ([#424](https://github.com/seedcord/seedcord/pull/424), thanks [@lunaradev1](https://github.com/lunaradev1))
+
+### ✨ Minor
+
+- `reply()`, `update()`, and the other reply methods now take raw component json next to builders, like `{ type: 10, content: 'hi' }` or the components `@dressed/react` renders. ([`ba8d7d0`](https://github.com/seedcord/seedcord/commit/ba8d7d0dbc0822861f3152f30df66b8f541450cc))
+
+### 🩹 Patch
+
+- Added `seedcord make`, which writes new files from the Handlebars templates in your `templates` folder or in an installed plugin. It asks for each value the templates read. Your own helpers go under `make.helpers` in `seedcord.config.ts`. ([#425](https://github.com/seedcord/seedcord/pull/425))
+- Fixed the `type-fest` types in the published declarations failing to resolve, since each package listed `type-fest` only as a dev dependency. ([`50db882`](https://github.com/seedcord/seedcord/commit/50db8827aca008f874bf60e5796a696c894056cc))
+
+## 0.15.0
+
+### 💥 Breaking
+
+- Requires Node 24.22.1+ on 24.x or Node 26.12.1+ for the October 2026 security fixes. ([`cc7930b`](https://github.com/seedcord/seedcord/commit/cc7930b810b17be66cff49c6cd793b199ef752a3))
+- Removed `RenameKey`. Use `RenameKeys` from type-fest, as in `RenameKeys<User, { oldKey: 'newKey' }>`. ([`42ecb35`](https://github.com/seedcord/seedcord/commit/42ecb35f66fade0c4b1bfa45541807d70f8ffe28))
+
+### ✨ Minor
+
+- Removed the `runtime` field from the bot config. Delete it from your config, and write `Seedcord` where you wrote `Seedcord<HttpServerConfig>`. ([#363](https://github.com/seedcord/seedcord/pull/363))
+
+### 🩹 Patch
+
+- An unknown fault now prints its whole stack in your terminal, since `errors.errorStack` defaults to `true`. Set `errorStack: false` for the one-line log. ([`2443eb9`](https://github.com/seedcord/seedcord/commit/2443eb9813945fcd8fd387411df7330676a2330e))
+
 ## 0.14.4
 
 ### 🩹 Patch

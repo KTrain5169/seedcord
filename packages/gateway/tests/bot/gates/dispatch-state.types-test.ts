@@ -1,13 +1,12 @@
-import { CustomId, defineGate } from '@seedcord/core';
-import { expectTypeOf } from 'vitest';
+import { CustomId, defineGate, Gated } from '@seedcord/core';
+import { expectTypeOf } from 'vite-plus/test';
 
-import { Gated } from '#bDecorators/Gated';
 import { ButtonHandler } from '#handlers/interaction/components/ButtonHandler';
 
 import type { EventGateContext, InteractionGateContext } from '#src/bot/gates/Gate';
 import type { GateContextBase } from '@seedcord/core';
 
-// what a bot writes to put its own keys on the bag, naming its transport package instead
+// what a bot writes to put its own keys on the bag, with its transport package as the module
 declare module '@seedcord/types' {
     interface DispatchState {
         actor: string;

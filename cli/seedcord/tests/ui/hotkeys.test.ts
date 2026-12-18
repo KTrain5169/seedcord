@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { INITIAL_CURSOR } from '#ui/filterCursor';
 import { acceptsSessionKeys, dispatchHotkey } from '#ui/hotkeys';
@@ -41,7 +41,7 @@ function makeCtx(overrides: Partial<Ctx>): Ctx {
     return {
         input: '',
         key: key(),
-        state: { armed: null, commandUpdatePrompt: null, phase: 'running' },
+        state: { pendingConfirm: null, commandUpdatePrompt: null, phase: 'running' },
         interactive: true,
         scroll: {},
         store: {},
@@ -62,13 +62,18 @@ async function seedChannel(channel: string): Promise<void> {
 }
 
 describe('session keys while the bot starts', () => {
-    const starting = { phase: 'starting', isBusy: true, restartRequired: false } as const;
+    const starting = { phase: 'starting', isBusy: true, changeNeeds: null } as const;
 
     it.each([
         ['while the bot starts', starting, true],
-        ['while the bot runs', { phase: 'running', isBusy: false, restartRequired: false }, true],
-        ['while a restart is required', { phase: 'restart-required', isBusy: true, restartRequired: true }, true],
-        ['while dev quits', { phase: 'quitting', isBusy: true, restartRequired: false }, false]
+        ['while the bot runs', { phase: 'running', isBusy: false, changeNeeds: null }, true],
+        ['while a restart is required', { phase: 'running', isBusy: true, changeNeeds: 'restart' }, true],
+        [
+            'while dev disconnects with a quit pending',
+            { phase: 'disconnected', isBusy: true, changeNeeds: 'quit' },
+            false
+        ],
+        ['while dev quits', { phase: 'quitting', isBusy: true, changeNeeds: null }, false]
     ] as const)('takes r, d and c %s', (_when, state, enabled) => {
         expect(acceptsSessionKeys(state)).toBe(enabled);
     });
@@ -82,7 +87,7 @@ describe('session keys while the bot starts', () => {
         expect(onDisconnect).toHaveBeenCalledOnce();
     });
 
-    it('holds r, d and c while a prompt waits for y or n, and leaves every other key working', () => {
+    it('holds r, d, c and g while a prompt waits for y or n, and leaves every other key working', () => {
         const store = new DevStore();
         store.setPhase('running');
         store.apply({ type: 'command-update-prompt', files: ['a.ts'] });
@@ -90,18 +95,29 @@ describe('session keys while the bot starts', () => {
         const onDisconnect = vi.fn();
         const onQuit = vi.fn();
         const onRefreshCommands = vi.fn();
+        const onCodegen = vi.fn();
         const scroll = scrollSpy();
-        const ctx = { state: store.getState(), store, scroll, onRestart, onDisconnect, onQuit, onRefreshCommands };
+        const ctx = {
+            state: store.getState(),
+            store,
+            scroll,
+            onRestart,
+            onDisconnect,
+            onQuit,
+            onRefreshCommands,
+            onCodegen
+        };
 
-        for (const input of ['r', 'd', 'c']) dispatchHotkey(makeCtx({ ...ctx, input }));
+        for (const input of ['r', 'd', 'c', 'g']) dispatchHotkey(makeCtx({ ...ctx, input }));
         dispatchHotkey(makeCtx({ ...ctx, input: 'd', key: key({ ctrl: true }) }));
-        expect(store.getState().armed).toBeNull();
+        expect(store.getState().pendingConfirm).toBeNull();
         dispatchHotkey(makeCtx({ ...ctx, input: 't' }));
         dispatchHotkey(makeCtx({ ...ctx, input: 'y' }));
         dispatchHotkey(makeCtx({ ...ctx, input: 'q' }));
 
         expect(onRestart).not.toHaveBeenCalled();
         expect(onDisconnect).not.toHaveBeenCalled();
+        expect(onCodegen).not.toHaveBeenCalled();
         expect(scroll.toBottom).not.toHaveBeenCalled();
         expect(scroll.toTop).toHaveBeenCalledOnce();
         expect(onRefreshCommands).toHaveBeenCalledWith(true);
@@ -184,7 +200,7 @@ describe('dispatchHotkey channel filters', () => {
         expect(setFilters).toHaveBeenCalledWith(filtersOf([], ['warn', 'info', 'debug', 'trace']));
     });
 
-    it('does nothing on space or o when no channels exist', () => {
+    it("doesn't change the filters on space or o when no channels exist", () => {
         const setFilters = vi.fn();
 
         dispatchHotkey(makeCtx({ input: ' ', cursor: INITIAL_CURSOR, setFilters }));
@@ -246,12 +262,15 @@ describe('scrolling alongside the filters', () => {
         const store = { beginRestart: vi.fn(), beginQuit: vi.fn() } as unknown as Ctx['store'];
         const onRestart = vi.fn();
         const onQuit = vi.fn();
+        const onCodegen = vi.fn();
 
         dispatchHotkey(makeCtx({ input: 'r', store, onRestart, scroll: scrollSpy() }));
         dispatchHotkey(makeCtx({ input: 'q', store, onQuit, scroll: scrollSpy() }));
+        dispatchHotkey(makeCtx({ input: 'g', store, onCodegen, scroll: scrollSpy() }));
 
         expect(onRestart).toHaveBeenCalledOnce();
         expect(onQuit).toHaveBeenCalledOnce();
+        expect(onCodegen).toHaveBeenCalledOnce();
     });
 });
 
@@ -291,9 +310,9 @@ describe('filter cursor keys', () => {
     });
 });
 
-// justified: the confirm path reads only the phase, the prompt, and the armed key off the state
-function armedState(armed: Ctx['state']['armed']): Ctx['state'] {
-    return { armed, commandUpdatePrompt: null, phase: 'running' } as unknown as Ctx['state'];
+// justified: the confirm path reads only the phase, the prompt, and the pending confirm key off the state
+function pendingState(pendingConfirm: Ctx['state']['pendingConfirm']): Ctx['state'] {
+    return { pendingConfirm, commandUpdatePrompt: null, phase: 'running' } as unknown as Ctx['state'];
 }
 
 function storeSpy(spies: Record<string, unknown>): Ctx['store'] {
@@ -304,13 +323,15 @@ describe.each([
     { input: 'c', confirm: 'quit', begin: 'beginQuit', callback: 'onQuit' },
     { input: 'd', confirm: 'disconnect', begin: 'beginDisconnect', callback: 'onDisconnect' }
 ] as const)('dispatchHotkey ctrl-$input', ({ input, confirm, begin, callback }) => {
-    it(`arms ${confirm} on the first press without running it`, () => {
+    it(`waits for a second ${confirm} press without running it`, () => {
         const run = vi.fn();
-        const setArmed = vi.fn();
+        const setPendingConfirm = vi.fn();
 
-        dispatchHotkey(makeCtx({ input, key: key({ ctrl: true }), store: storeSpy({ setArmed }), [callback]: run }));
+        dispatchHotkey(
+            makeCtx({ input, key: key({ ctrl: true }), store: storeSpy({ setPendingConfirm }), [callback]: run })
+        );
 
-        expect(setArmed).toHaveBeenCalledWith(confirm);
+        expect(setPendingConfirm).toHaveBeenCalledWith(confirm);
         expect(run).not.toHaveBeenCalled();
     });
 
@@ -322,8 +343,8 @@ describe.each([
             makeCtx({
                 input,
                 key: key({ ctrl: true }),
-                state: armedState(confirm),
-                store: storeSpy({ [begin]: beginSpy, setArmed: vi.fn() }),
+                state: pendingState(confirm),
+                store: storeSpy({ [begin]: beginSpy, setPendingConfirm: vi.fn() }),
                 [callback]: run
             })
         );
@@ -332,18 +353,18 @@ describe.each([
         expect(run).toHaveBeenCalledOnce();
     });
 
-    it('disarms when any other key follows', () => {
-        const setArmed = vi.fn();
+    it('cancels the pending confirm when any other key follows', () => {
+        const setPendingConfirm = vi.fn();
 
         dispatchHotkey(
             makeCtx({
                 key: key({ downArrow: true }),
-                state: armedState(confirm),
-                store: storeSpy({ setArmed }),
+                state: pendingState(confirm),
+                store: storeSpy({ setPendingConfirm }),
                 scroll: scrollSpy()
             })
         );
 
-        expect(setArmed).toHaveBeenCalledWith(null);
+        expect(setPendingConfirm).toHaveBeenCalledWith(null);
     });
 });

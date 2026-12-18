@@ -10,8 +10,9 @@ import {
     Silence
 } from '@seedcord/core';
 import { GatedMetadataKey } from '@seedcord/core/internal';
+import { HttpStatus } from '@seedcord/utils/internal/http';
 import { MessageFlags, PermissionFlagsBits } from 'discord-api-types/v10';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { SlashHandler } from '#handlers/interaction/SlashHandler';
 import { restClients } from '#tests/helpers/restClients';
@@ -27,7 +28,7 @@ class TestNotice extends Notice {
         super(message);
     }
 
-    public render(_ctx: RenderContext): ReplyResponse {
+    public override render(_ctx: RenderContext): ReplyResponse {
         return { components: [new TextDisplayBuilder().setContent('you shall not pass')] };
     }
 }
@@ -52,7 +53,24 @@ beforeEach(() => {
 });
 
 describe('handler gates', () => {
-    it('renders a gate Notice through the sender as an ephemeral type 4 before the 202 returns', async () => {
+    it('returns the 202 while a gate is still running', async () => {
+        const { promise: released, resolve: release } = Promise.withResolvers<undefined>();
+        const slow = defineGate('slow', () => released);
+        const { classes, executed } = gated([slow]);
+        using engine = await readyEngine(classes);
+        const { signer, handle } = engine;
+        const ctx = capturingCtx();
+
+        const response = await handle(await signedRequest(signer, slashPayload('guarded')), ctx);
+
+        expect(response.status).toBe(HttpStatus.Accepted);
+        expect(executed()).toBe(false);
+        release(undefined);
+        await ctx.settled();
+        expect(executed()).toBe(true);
+    });
+
+    it('renders a gate Notice through the sender as an ephemeral type 4', async () => {
         const refuse = defineGate('refuse', () => {
             throw new TestNotice();
         });
@@ -61,11 +79,10 @@ describe('handler gates', () => {
         const { signer, handle } = engine;
         const ctx = capturingCtx();
 
-        const response = await handle(await signedRequest(signer, slashPayload('guarded')), ctx);
+        await handle(await signedRequest(signer, slashPayload('guarded')), ctx);
+        await ctx.settled();
 
-        expect(response.status).toBe(202);
         expect(executed()).toBe(false);
-        expect(ctx.waitUntil).not.toHaveBeenCalled();
         const first = restClients()[0];
         expect(first?.post).toHaveBeenCalledTimes(1);
         const [route, options] = first?.post.mock.calls[0] as [
@@ -80,7 +97,7 @@ describe('handler gates', () => {
         ]);
     });
 
-    it('drops the interaction with no reply on a gate Silence', async () => {
+    it('ends the interaction without a reply on a gate Silence', async () => {
         const drop = defineGate('drop', () => {
             throw new Silence('blacklisted');
         });
@@ -88,9 +105,11 @@ describe('handler gates', () => {
         using engine = await readyEngine(classes);
         const { signer, handle } = engine;
 
-        const response = await handle(await signedRequest(signer, slashPayload('guarded')));
+        const ctx = capturingCtx();
 
-        expect(response.status).toBe(202);
+        await handle(await signedRequest(signer, slashPayload('guarded')), ctx);
+        await ctx.settled();
+
         expect(executed()).toBe(false);
         expect(restClients()[0]?.post ?? vi.fn()).not.toHaveBeenCalled();
     });
@@ -123,6 +142,8 @@ describe('handler gates', () => {
         const payload = {
             ...slashPayload('guarded'),
             guild_id: 'g-1',
+            locale: 'pl',
+            guild_locale: 'de',
             channel: { id: 'c-1', type: 0 },
             member: {
                 user: { id: 'u-1', username: 'tester' },
@@ -137,13 +158,15 @@ describe('handler gates', () => {
             userId: 'u-1',
             guildId: 'g-1',
             channelId: 'c-1',
+            userLocale: 'pl',
+            guildLocale: 'de',
             memberRoleIds: ['r-1', 'r-2'],
-            memberPermissions: 2048n,
-            declaredRoute: 'slash:guarded'
+            memberPermissions: 2048n
         });
+        expect(seen?.dispatch.declaredRoute).toBe('slash:guarded');
     });
 
-    it('reads the invoking user for a DM payload that carries no member', async () => {
+    it('reads the invoking user for a DM payload without a member', async () => {
         let seen: GateContextBase | undefined;
         const capture = defineGate('capture', (gateCtx) => {
             seen = gateCtx;
@@ -160,6 +183,7 @@ describe('handler gates', () => {
         expect(seen).toMatchObject({
             userId: 'u-dm',
             guildId: null,
+            guildLocale: null,
             memberRoleIds: [],
             memberPermissions: null
         });
@@ -225,9 +249,9 @@ describe('handler gates', () => {
                 permissions: String(PermissionFlagsBits.SendMessages)
             }
         };
-        const response = await handle(await signedRequest(signer, payload), ctx);
+        await handle(await signedRequest(signer, payload), ctx);
+        await ctx.settled();
 
-        expect(response.status).toBe(202);
         expect(executed()).toBe(false);
         const first = restClients()[0];
         expect(first?.post).toHaveBeenCalledTimes(1);
@@ -258,7 +282,7 @@ describe('handler gates', () => {
         expect(executed()).toBe(true);
     });
 
-    it('renders a core catalog RequireBotPermissions refusal naming the bot as the subject', async () => {
+    it('renders a core catalog RequireBotPermissions refusal with the bot as the subject', async () => {
         const { classes, executed } = gated([RequireBotPermissions([PermissionFlagsBits.BanMembers])]);
         using engine = await readyEngine(classes);
         const { signer, handle } = engine;
@@ -270,9 +294,9 @@ describe('handler gates', () => {
             guild_id: 'g-1',
             member: { user: { id: 'u-1', username: 'tester' }, roles: [], permissions: '0' }
         };
-        const response = await handle(await signedRequest(signer, payload), ctx);
+        await handle(await signedRequest(signer, payload), ctx);
+        await ctx.settled();
 
-        expect(response.status).toBe(202);
         expect(executed()).toBe(false);
         const first = restClients()[0];
         expect(first?.post).toHaveBeenCalledTimes(1);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { KEY, PromptTerminal } from '#src/PromptTerminal';
 import { settled } from '#src/settled';
@@ -30,7 +30,7 @@ describe('Prompter.text', () => {
         await expect(answer).resolves.toBe('my-bot');
     });
 
-    it('stays open and shows the message validate returns', async () => {
+    it('keeps asking and shows the message validate returns', async () => {
         using terminal = new PromptTerminal();
         const answer = terminal.prompter.text(FOLDER);
 
@@ -39,6 +39,21 @@ describe('Prompter.text', () => {
 
         await terminal.press(KEY.ctrlU, ...'my-bot', KEY.enter);
         await expect(answer).resolves.toBe('my-bot');
+    });
+
+    it('rejects with what validate throws', async () => {
+        using terminal = new PromptTerminal();
+        const broken = new Error('the check itself broke');
+        const answer = terminal.prompter.text({
+            message: FOLDER.message,
+            validate: () => {
+                throw broken;
+            }
+        });
+
+        await terminal.press(...'my-bot', KEY.enter);
+
+        await expect(answer).rejects.toBe(broken);
     });
 
     it('hides the error once you type again', async () => {

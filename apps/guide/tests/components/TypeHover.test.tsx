@@ -1,6 +1,6 @@
 import { render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { TypeHover } from '#components/TypeHover';
 
@@ -23,7 +23,7 @@ function renderToken(): HTMLElement {
     );
 
     const token = document.querySelector('.twoslash-hover');
-    if (!(token instanceof HTMLElement)) throw new Error('no token rendered');
+    if (!(token instanceof HTMLElement)) throw new TypeError('no token rendered');
 
     return token;
 }
@@ -86,7 +86,7 @@ describe('the type hover', () => {
                 </TypeHover>
             );
             const block = document.querySelector('[role="group"]');
-            if (!(block instanceof HTMLElement)) throw new Error('no block rendered');
+            if (!(block instanceof HTMLElement)) throw new TypeError('no block rendered');
 
             return block;
         }
@@ -102,7 +102,7 @@ describe('the type hover', () => {
             expect(block.querySelectorAll(`${TOKEN_SELECTOR}[tabindex]`)).toHaveLength(0);
         });
 
-        it('drops the tab stop shiki puts inside the type', async () => {
+        it('removes the tab stop shiki puts inside the type', async () => {
             const block = renderBlock();
             block.focus();
 
@@ -144,10 +144,10 @@ describe('the type hover', () => {
             });
         });
 
-        it('leaves focus alone when a mouse opens the popup', async () => {
+        it("doesn't move focus when a mouse opens the popup", async () => {
             renderBlock();
             const target = document.querySelector('.twoslash-hover');
-            if (!(target instanceof HTMLElement)) throw new Error('no token');
+            if (!(target instanceof HTMLElement)) throw new TypeError('no token');
 
             pointer(target, 'pointerover', 'mouse');
             await waitFor(() => expect(isOpen()).toBe(true));
@@ -200,7 +200,7 @@ describe('the type hover', () => {
         pointer(token, 'pointerover', 'mouse');
         await waitFor(() => expect(isOpen()).toBe(true));
 
-        window.dispatchEvent(new Event('resize'));
+        globalThis.dispatchEvent(new Event('resize'));
 
         await waitFor(() => expect(isOpen()).toBe(false));
     });

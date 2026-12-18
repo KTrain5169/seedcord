@@ -7,4 +7,8 @@
 
 # @seedcord/tsdown-config
 
-A private tsdown preset that most seedcord packages build with, through `createTsdownConfig` in their `tsdown.config.ts`.
+A private tsdown preset that most seedcord packages build with, through `createTsdownConfig` in their `vite.config.ts`.
+
+---
+
+<p align="center"><sub>Built by <a href="https://github.com/materwelonDhruv">@materwelonDhruv</a></sub></p>

@@ -22,7 +22,9 @@ export const RENAMED_PAGES: Record<string, string> = {
     '/gates/changing-roles': '/checks/changing-roles',
     '/plugins/your-own': '/writing-plugins',
     '/writing-plugins/local-testing': '/writing-plugins/publishing',
-    '/tooling/build': '/build/server'
+    '/tooling/build': '/build/server',
+    '/tooling/logging': '/built-ins/logging',
+    '/tooling/logger-config': '/built-ins/logger-config'
 };
 
 function withoutTrailingSlash(pathname: string): string {
@@ -32,9 +34,9 @@ function withoutTrailingSlash(pathname: string): string {
 /**
  * The route a renamed page moved to, or `undefined` when nothing moved.
  *
- * A page url gets a trailing slash back, since `trailingSlash` in `next.config.ts` makes that the
+ * A page url gets a trailing slash back since `trailingSlash` in `next.config.ts` makes that the
  * canonical form and a redirect to the bare path would bounce again. A twin or card keeps its
- * extension, because those urls are advertised in the `Link` header and the `og:image` tag.
+ * extension because those urls are advertised in the `Link` header and the `og:image` tag.
  */
 export function redirectFor(pathname: string): string | undefined {
     const bare = withoutTrailingSlash(pathname);

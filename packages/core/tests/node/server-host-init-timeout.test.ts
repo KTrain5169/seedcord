@@ -1,16 +1,12 @@
-import { REST } from '@discordjs/rest';
-import { Logger } from '@seedcord/logger';
-import { MemoryRateLimiter } from '@seedcord/rate-limiter';
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { captureLogs } from '@seedcord/logger/internal';
+import { describe, it, expect, afterEach } from 'vite-plus/test';
 
 import { CoordinatedShutdown } from '#node/Lifecycle/CoordinatedShutdown';
-import { ServerHost } from '#node/ServerHost';
 import { CoordinatedStartup } from '#src/lifecycle/CoordinatedStartup';
 import { Plugin } from '#src/plugin/Plugin';
-import { Bus } from '#subscribers/Bus';
+import { TestServerHost } from '#tests/utils/TestServerHost';
 
 import type { CoreBase } from '#interfaces/CoreBase';
-import type { Config, IRateLimiter } from '@seedcord/types';
 
 const INIT_TIMEOUT_MS = 10;
 const CLAIM_MS = 40;
@@ -26,7 +22,7 @@ class SlowClaim extends Plugin {
         super(core, { init: { timeout: INIT_TIMEOUT_MS } });
     }
 
-    public async init(): Promise<void> {
+    public override async init(): Promise<void> {
         await delay(CLAIM_MS);
         this.claimHeld = true;
     }
@@ -38,35 +34,13 @@ class SlowClaim extends Plugin {
     }
 }
 
-class TestHost extends ServerHost<'gateway'> {
-    public readonly config = {} as Config;
-    public readonly rest = new REST();
-    public readonly applicationId = 'app-1';
-    public readonly rateLimiter: IRateLimiter = new MemoryRateLimiter();
-    public readonly bus: Bus;
-
-    constructor(shutdown: CoordinatedShutdown, startup: CoordinatedStartup) {
-        super('gateway', shutdown, startup);
-        this.bus = new Bus(this);
-    }
-
-    public run(): Promise<this> {
-        return this.init();
-    }
-
-    public static resetHost(): void {
-        ServerHost.reset();
-    }
-}
-
-function makeHost(): TestHost {
-    return new TestHost(new CoordinatedShutdown(), new CoordinatedStartup());
+function makeHost(): TestServerHost {
+    return new TestServerHost(new CoordinatedShutdown(), new CoordinatedStartup());
 }
 
 describe('a plugin whose init outlasts its timeout', () => {
     afterEach(() => {
-        TestHost.resetHost();
-        vi.restoreAllMocks();
+        TestServerHost.resetHost();
     });
 
     it('disposes what init opened once init resolves', async () => {
@@ -88,15 +62,14 @@ describe('a plugin whose init outlasts its timeout', () => {
             }
         }
 
-        const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+        using logs = captureLogs();
         const host = makeHost();
         host.attach('slow', SlowFailure);
 
         await expect(host.run()).rejects.toThrow();
         await delay(SETTLE_MS);
 
-        const logged = warn.mock.calls.some((call) => call.some((arg) => String(arg).includes('late failure')));
-        expect(logged).toBe(true);
+        expect(logs.argsAt('warn')).toContainEqual(expect.objectContaining({ message: 'late failure' }));
     });
 
     it('treats an immediate init rejection as a plain failure', async () => {
@@ -106,58 +79,57 @@ describe('a plugin whose init outlasts its timeout', () => {
             }
         }
 
-        const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+        using logs = captureLogs();
         const host = makeHost();
         host.attach('slow', FastFailure);
 
         await expect(host.run()).rejects.toThrow();
         await delay(SETTLE_MS);
 
-        expect(warn).not.toHaveBeenCalled();
+        expect(logs.at('warn')).toEqual([]);
     });
 
-    it('logs a late rejection from a plugin that declares no dispose', async () => {
+    it("logs a late rejection from a plugin that doesn't declare dispose", async () => {
         class NoDispose extends Plugin {
             constructor(core: CoreBase) {
                 super(core, { init: { timeout: INIT_TIMEOUT_MS } });
             }
 
-            public async init(): Promise<void> {
+            public override async init(): Promise<void> {
                 await delay(CLAIM_MS);
                 throw new Error('late failure');
             }
         }
 
-        const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+        using logs = captureLogs();
         const host = makeHost();
         host.attach('slow', NoDispose);
 
         await expect(host.run()).rejects.toThrow();
         await delay(SETTLE_MS);
 
-        const logged = warn.mock.calls.some((call) => call.some((arg) => String(arg).includes('late failure')));
-        expect(logged).toBe(true);
+        expect(logs.argsAt('warn')).toContainEqual(expect.objectContaining({ message: 'late failure' }));
     });
 
-    it('stays quiet when a late init fulfils on a plugin that declares no dispose', async () => {
+    it("doesn't log when a late init fulfils on a plugin that doesn't declare dispose", async () => {
         class NoDisposeSlow extends Plugin {
             constructor(core: CoreBase) {
                 super(core, { init: { timeout: INIT_TIMEOUT_MS } });
             }
 
-            public async init(): Promise<void> {
+            public override async init(): Promise<void> {
                 await delay(CLAIM_MS);
             }
         }
 
-        const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+        using logs = captureLogs();
         const host = makeHost();
         host.attach('slow', NoDisposeSlow);
 
         await expect(host.run()).rejects.toThrow();
         await delay(SETTLE_MS);
 
-        expect(warn).not.toHaveBeenCalled();
+        expect(logs.at('warn')).toEqual([]);
     });
 
     it('disposes each plugin once across the rollback, the late init, and a shutdown', async () => {
@@ -169,7 +141,7 @@ describe('a plugin whose init outlasts its timeout', () => {
         }
 
         const shutdown = new CoordinatedShutdown();
-        const host = new TestHost(shutdown, new CoordinatedStartup());
+        const host = new TestServerHost(shutdown, new CoordinatedStartup());
         // only the healthy plugin registers a shutdown task
         const healthy = host.attach('healthy', QuickClaim).healthy;
         const late = host.attach('slow', SlowClaim).slow;

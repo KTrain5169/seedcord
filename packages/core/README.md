@@ -10,7 +10,7 @@
   <a href="https://seedcord.org">Website</a> ·
   <a href="https://seedcord.org/guide">Guide</a> ·
   <a href="https://seedcord.org/docs">Reference</a> ·
-  <a href="https://discord.gg/DzFxY58WXf">Discord</a>
+  <a href="https://seedcord.org/chat/">Discord</a>
 </div>
 
 <br />
@@ -27,19 +27,19 @@
 
 Both transports depend on core and re-export all of it, so a bot imports everything from its transport. Install core directly when you write a plugin that works on both transports.
 
-seedcord is pre-1.0, so a minor version can break your plugin. Each release's changelog says what changed and how to update.
+seedcord finally has a release candidate! The framework is very stable now, though you may need to change your plugin if we find things that need small breaking fixes. The changelog will have everything you need to safely update your plugin.
 
 ## Installation
 
 ```sh
-pnpm add -D @seedcord/core envapt typescript
+pnpm add -D @seedcord/core @discordjs/builders envapt typescript
 ```
 
 Also list `@seedcord/core` in your plugin's `peerDependencies`, with the versions you tested against. A plugin that extends a different copy of core than the bot's throws `CorePluginFromOtherCore` when the bot attaches it.
 
 ## Usage
 
-A plugin extends `Plugin` from `@seedcord/core/plugin` and implements `init()`:
+To write a plugin, extend `Plugin` from `@seedcord/core/plugin`. Override `init()` for work it does at startup:
 
 ```ts
 import { Plugin } from '@seedcord/core/plugin';
@@ -47,7 +47,7 @@ import { Plugin } from '@seedcord/core/plugin';
 export class Uptime extends Plugin {
     private startedAt = 0;
 
-    public async init(): Promise<void> {
+    public override async init(): Promise<void> {
         this.startedAt = Date.now();
     }
 
@@ -57,4 +57,8 @@ export class Uptime extends Plugin {
 }
 ```
 
-A gateway or http bot attaches it with `.attach('uptime', Uptime)`, and handlers call `this.core.uptime.elapsed()`. The [Writing plugins guide](https://seedcord.org/guide/writing-plugins) covers options, lifecycle phases, testing a plugin locally, and publishing.
+Attach it to a gateway or http bot with `.attach('uptime', Uptime)`, then call `this.core.uptime.elapsed()` from a handler. The [Writing plugins guide](https://seedcord.org/guide/writing-plugins) covers options, lifecycle phases, testing a plugin locally, and publishing.
+
+---
+
+<p align="center"><sub>Built by <a href="https://github.com/materwelonDhruv">@materwelonDhruv</a></sub></p>

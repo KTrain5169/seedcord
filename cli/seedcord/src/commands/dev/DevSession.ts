@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { readBotToken } from '@seedcord/core/internal';
 import { paint, SeedcordErrorCode } from '@seedcord/errors';
 import { SeedcordError } from '@seedcord/errors/internal';
-import { HostAugmentTarget, HostVersion, type SeedcordInstance } from '@seedcord/types/internal';
+import { HostAugmentTarget, HostVersion } from '@seedcord/types/internal';
 import { asError, unlessAborted } from '@seedcord/utils/internal';
 
 import { toSeedcordInstance } from '#core/modules/importInstance';
@@ -16,10 +16,12 @@ import type { CodegenRunner } from '#commands/codegen/CodegenRunner';
 import type { ResolvedSeedcordConfig } from '#core/config/schema';
 import type { ProjectFiles } from '#core/project/ProjectFiles';
 import type { DevLock } from '#core/state/DevLock';
-import type { StateFolder } from '#core/state/StateFolder';
 import type { DevStore } from '#ui/stores/DevStore';
 import type { DevRuntime } from './runtime/DevRuntime';
+import type { DevBot } from './tunnel/AppEndpoints';
+import type { StateFolder } from '@seedcord/cli-prompts';
 import type { ILogger } from '@seedcord/types';
+import type { DiscordEndpoints, SeedcordInstance } from '@seedcord/types/internal';
 
 // gonna wait up to 5s otherwise a command import could block quitting forever
 const TYPE_WRITE_STOP_MS = 5000;
@@ -30,7 +32,8 @@ export interface DevSessionDeps {
     readonly codegenLogger: ILogger;
     readonly state: StateFolder;
     readonly lock: DevLock;
-    readonly onListening: (port: number, instance: SeedcordInstance) => void;
+    readonly watchedSince: number;
+    readonly onDiscordEndpoints: (bot: DevBot) => void;
 }
 
 export class DevSession {
@@ -54,21 +57,21 @@ export class DevSession {
 
     private async startRuntime(): Promise<void> {
         await this.runtime.start({
-            config: this.config,
             files: this.files,
             state: this.deps.state,
+            watchedSince: this.deps.watchedSince,
             onEvent: (event) => {
                 this.deps.store.apply(event);
-                if (event.type === 'server-listening') this.deps.onListening(event.port, this.startedInstance());
+                if (event.type === 'discord-endpoints') this.deps.onDiscordEndpoints(this.startedBot(event.endpoints));
             }
         });
         profileMark('vite');
     }
 
-    // only a bot that run() loaded and started can report a port
-    private startedInstance(): SeedcordInstance {
-        if (!this.instance) throw new SeedcordError(SeedcordErrorCode.CliDevRuntimeNotRunning, ['onListening']);
-        return this.instance;
+    // the bot sends its endpoints only after run() sets the instance
+    private startedBot(endpoints: DiscordEndpoints): DevBot {
+        if (!this.instance) throw new SeedcordError(SeedcordErrorCode.CliDevRuntimeNotRunning, ['onDiscordEndpoints']);
+        return { instance: this.instance, endpoints };
     }
 
     private startTypecheck(): void {
@@ -165,7 +168,7 @@ export class DevSession {
         this.runtime.refreshCommands(shouldRefresh);
     }
 
-    private writeTypes(): void {
+    public writeTypes(): void {
         if (this.isStopped || !this.instance) return;
         if (this.typeWrite) {
             // the running scan may have read a command before this refresh changed it
@@ -189,7 +192,7 @@ export class DevSession {
             if (changed) codegenLogger.info(`Augmentations written to ${paint.path(outputPath)}`);
         } catch (error: unknown) {
             // the dev session keeps running when codegen throws
-            codegenLogger.error('Could not update the command types', error);
+            codegenLogger.error('Could not update the generated types', error);
         }
 
         if (!this.hasQueuedWrite || this.isStopped) return;

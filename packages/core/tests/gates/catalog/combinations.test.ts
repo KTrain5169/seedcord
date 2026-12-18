@@ -1,5 +1,5 @@
 import { PermissionFlagsBits } from 'discord-api-types/v10';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vite-plus/test';
 
 import { GuildOnly, OwnerOnly } from '#gates/catalog/access';
 import { Cooldown } from '#gates/catalog/Cooldown';
@@ -92,7 +92,7 @@ describe('catalog gate combinators', () => {
         expect(thrown).toBeInstanceOf(NeedsAny);
     });
 
-    it('or names a shared requirement once when two arms refuse for the same reason', async () => {
+    it('or lists a shared requirement once when two gates refuse for the same reason', async () => {
         // RequireRole refuses with NotInGuild before it reads the role, the same way GuildOnly does
         const thrown = await or(OwnerOnly(), RequireRole('r1'), GuildOnly())
             .check(ctxOf({ guild: false, userId: 'u2', owners: ['o1'] }))
@@ -107,13 +107,14 @@ describe('catalog gate combinators', () => {
     });
 
     it('commits a real Cooldown nested in an and after the whole set passes', async () => {
-        const charge = vi.fn();
+        const charge = vi.fn().mockReturnValue({ limited: false });
         const rateLimiter = { peek: () => ({ limited: false }), charge };
         const ctx = {
             core: { rateLimiter, config: { ownerIds: [] } },
             userId: 'u1',
             guildId: 'g1',
-            channelId: 'c1'
+            channelId: 'c1',
+            dispatch: { declaredRoute: null }
         } as unknown as GateContextBase;
 
         await runGates([and(GuildOnly(), Cooldown(5))], ctx);

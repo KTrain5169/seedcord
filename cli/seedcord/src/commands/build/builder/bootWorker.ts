@@ -3,6 +3,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { paint, SeedcordErrorCode } from '@seedcord/errors';
 import { SeedcordError } from '@seedcord/errors/internal';
 import { asError } from '@seedcord/utils/internal';
+import { HttpStatus } from '@seedcord/utils/internal/http';
 import { createLogger } from 'vite';
 
 import { openVitePreview } from '#core/modules/openViteServer';
@@ -12,8 +13,6 @@ import { probeWorker } from './probeWorker';
 import type { ProbeFailure } from './probeWorker';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { InlineConfig, Logger, Plugin, PreviewServer } from 'vite';
-
-const INTERNAL_SERVER_ERROR = 500;
 
 // the cloudflare plugin passes workerd's startup error to this logger
 function errorCollector(errors: string[]): Logger {
@@ -32,7 +31,7 @@ function answerErrorsQuietly(): Plugin {
             return () => {
                 server.middlewares.use(
                     (_error: unknown, _request: IncomingMessage, response: ServerResponse, _next: () => void) => {
-                        response.statusCode = INTERNAL_SERVER_ERROR;
+                        response.statusCode = HttpStatus.InternalServerError;
                         response.end();
                     }
                 );
@@ -49,7 +48,10 @@ function bootFailed(errors: string[], fallback: string, cause?: unknown): Seedco
 function localUrl(server: PreviewServer): string {
     const url = server.resolvedUrls?.local[0];
     if (url === undefined) {
-        throw bootFailed([], 'vite preview listed no local URL, so the build had nowhere to send its test request.');
+        throw bootFailed(
+            [],
+            "vite preview didn't list a local URL, so the build had nowhere to send its test request."
+        );
     }
     return url;
 }

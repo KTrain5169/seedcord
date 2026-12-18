@@ -1,7 +1,8 @@
 import { ApiAbstractMixin, ApiClass, ApiStaticMixin, type ApiItem } from '@microsoft/api-extractor-model';
+import { DocKind } from '@seedcord/docs-search';
 
 import { accessorRole } from '#model/adapter-helpers';
-import { apiKindToDocKind, DocKind } from '#model/kinds';
+import { apiKindToDocKind } from '#model/kinds';
 
 // a static never overrides an instance member
 function memberKey(member: ApiItem): string {
@@ -11,7 +12,7 @@ function memberKey(member: ApiItem): string {
 
 const isAbstract = (member: ApiItem): boolean => ApiAbstractMixin.isBaseClassOf(member) && member.isAbstract;
 
-// tsc strips `override` from the .d.ts. seedcord leaves it off members that implement an abstract one
+// tsc strips `override` from the .d.ts. seedcord doesn't write it on members that implement an abstract one
 export function overridableBaseKeys(container: ApiItem | undefined): ReadonlySet<string> {
     if (!(container instanceof ApiClass) || !container.extendsType) return new Set();
     const baseRef = container.extendsType.excerpt.spannedTokens.find(

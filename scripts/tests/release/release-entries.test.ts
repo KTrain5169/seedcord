@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { ReleaseEntries } from '#src/release/ReleaseEntries';
 
@@ -47,7 +47,7 @@ describe('ReleaseEntries', () => {
         expect(entries.minor).toHaveLength(2);
     });
 
-    it('names every package sharing one summary', () => {
+    it('lists every package sharing one summary', () => {
         const entries = new ReleaseEntries([
             { name: '@seedcord/core', version: '0.7.0', changelog: CORE },
             { name: '@seedcord/gateway', version: '0.6.0', changelog: GATEWAY }
@@ -118,7 +118,7 @@ describe('ReleaseEntries', () => {
         expect(entries.patch).toEqual([]);
     });
 
-    it('reads nothing from a version the changelog lacks', () => {
+    it('returns empty lists for a version that the changelog lacks', () => {
         const entries = new ReleaseEntries([{ name: '@seedcord/core', version: '9.9.9', changelog: CORE }]);
 
         expect(entries.breaking).toEqual([]);

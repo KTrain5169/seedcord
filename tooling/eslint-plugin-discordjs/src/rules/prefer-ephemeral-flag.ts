@@ -31,7 +31,7 @@ function canReplaceEphemeral(
     messageFlagsAlias: string | undefined
 ): boolean {
     const hasFlags = options.properties.some((property) => propertyName(property) === 'flags');
-    // a spread could already carry a flags key, so the autofix is skipped to avoid duplicating it
+    // the autofix is skipped because a spread could already carry a flags key and the fix would duplicate it
     const hasSpread = options.properties.some((property) => property.type === AST_NODE_TYPES.SpreadElement);
     const isTrue = ephemeral.value.type === AST_NODE_TYPES.Literal && ephemeral.value.value === true;
     return messageFlagsAlias !== undefined && !hasFlags && !hasSpread && isTrue;
@@ -49,7 +49,7 @@ function destructuredReply(
     const { id: pattern, init } = def.node;
     if (pattern.type !== AST_NODE_TYPES.ObjectPattern || !init) return undefined;
     const prop = pattern.properties.find(
-        (p): p is TSESTree.Property =>
+        (p): p is TSESTree.ObjectPatternProperty =>
             p.type === AST_NODE_TYPES.Property &&
             !p.computed &&
             p.key.type === AST_NODE_TYPES.Identifier &&
@@ -73,7 +73,6 @@ export default createRule({
         },
         schema: []
     },
-    defaultOptions: [],
     create(context) {
         const services = ESLintUtils.getParserServices(context);
         const checker = services.program.getTypeChecker();

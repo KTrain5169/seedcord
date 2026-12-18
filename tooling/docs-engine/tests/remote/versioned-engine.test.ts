@@ -1,4 +1,5 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { HttpStatus } from '@seedcord/utils/internal/http';
+import { beforeAll, describe, expect, it } from 'vite-plus/test';
 
 import { IndexFetchError, PackageVersionNotFoundError, ProjectFetchError } from '#remote/errors';
 import { IndexLoader } from '#remote/IndexLoader';
@@ -18,11 +19,11 @@ const MOCK_FOLDER = 'mock-docs';
 let projectFile: DocProjectFile;
 let index: IndexJson;
 
-function jsonResponse(body: unknown, status = 200): Response {
-    return new Response(JSON.stringify(body), { status });
+function jsonResponse(body: unknown): Response {
+    return new Response(JSON.stringify(body));
 }
 
-// default to a fresh per-engine cache so tests stay isolated while the model-cache test shares one.
+// default to a fresh per-engine cache so each test gets its own cache, while the model-cache test shares one.
 function makeEngine(fetcher: Fetcher, modelCache = new Map<string, DocPackageModel>()): VersionedDocsEngine {
     return new VersionedDocsEngine(new IndexLoader(INDEX_URL, fetcher, () => true), fetcher, modelCache);
 }
@@ -31,7 +32,7 @@ function fixtureFetcher(): Fetcher {
     return (url) => {
         if (url === INDEX_URL) return Promise.resolve(jsonResponse(index));
         if (url.includes(`/${MOCK_FOLDER}/`)) return Promise.resolve(jsonResponse(projectFile));
-        return Promise.resolve(new Response('not found', { status: 404 }));
+        return Promise.resolve(new Response('not found', { status: HttpStatus.NotFound }));
     };
 }
 
@@ -59,7 +60,7 @@ describe('VersionedDocsEngine', () => {
                     prerelease: null,
                     entities: { logger: 'class' }
                 },
-                // Known but declares no entities here: a ref mis-attributed to it re-homes elsewhere.
+                // Known but doesn't declare entities here: a ref mis-attributed to it re-homes elsewhere.
                 types: {
                     fullName: '@seedcord/types',
                     stable: { latest: '0.0.0', latestByMinor: { '0.0': '0.0.0' }, latestByMajor: {} },
@@ -85,7 +86,6 @@ describe('VersionedDocsEngine', () => {
         expect(engine.activeVersion(MOCK_PACKAGE_FULL_NAME)).toBe('0.0.0');
         expect(engine.getNodeBySlug(MOCK_PACKAGE_FULL_NAME, 'mock-class')?.name).toBe('MockClass');
         expect(engine.listPackageEntities(MOCK_PACKAGE_FULL_NAME)?.class).toContain('mock-class');
-        expect(engine.search('MockClass', MOCK_PACKAGE_FULL_NAME).length).toBeGreaterThan(0);
     });
 
     it('deserializes a package once per version across engines sharing a model cache', async () => {
@@ -104,7 +104,6 @@ describe('VersionedDocsEngine', () => {
         const projectFetches = fetched.filter((url) => url.includes(`/${MOCK_FOLDER}/`)).length;
         expect(projectFetches).toBe(1);
         expect(second.getNodeBySlug(MOCK_PACKAGE_FULL_NAME, 'mock-class')?.name).toBe('MockClass');
-        expect(second.search('MockClass', MOCK_PACKAGE_FULL_NAME).length).toBeGreaterThan(0);
     });
 
     it('resolves an in-package reference by key', async () => {
@@ -155,7 +154,7 @@ describe('VersionedDocsEngine', () => {
         expect(engine.resolver().href(MOCK_PACKAGE_FULL_NAME, ref)).toBe('/packages/logger/0.0.0/classes/logger#debug');
     });
 
-    it('points a cross-package parameter ref at its owning member anchor, not the parameter', async () => {
+    it('points a cross-package parameter ref at its owning member anchor', async () => {
         const engine = makeEngine(fixtureFetcher());
         await engine.setVersion(MOCK_FOLDER, 'latest');
 
@@ -174,7 +173,7 @@ describe('VersionedDocsEngine', () => {
         const engine = makeEngine(fixtureFetcher());
         await engine.setVersion(MOCK_FOLDER, 'latest');
 
-        // `Ghost` is attributed to logger but absent from its entity map, so it does not resolve.
+        // `Ghost` doesn't resolve because it is attributed to logger but absent from its entity map.
         expect(
             engine.resolver().resolve(MOCK_PACKAGE_FULL_NAME, {
                 name: 'Ghost',
@@ -185,7 +184,7 @@ describe('VersionedDocsEngine', () => {
     });
 
     it('returns an unresolved target for an external package absent from the index', async () => {
-        // discord.js has no page on the reference site. href() reads the external-url table for it
+        // discord.js doesn't have a page on the reference site. href() reads the external-url table for it
         const engine = makeEngine(fixtureFetcher());
         await engine.setVersion(MOCK_FOLDER, 'latest');
 
@@ -205,11 +204,15 @@ describe('VersionedDocsEngine', () => {
     });
 
     it('throws IndexFetchError / ProjectFetchError on transport failures', async () => {
-        const badIndex = makeEngine(() => Promise.resolve(new Response('down', { status: 500 })));
+        const badIndex = makeEngine(() =>
+            Promise.resolve(new Response('down', { status: HttpStatus.InternalServerError }))
+        );
         await expect(badIndex.setVersion(MOCK_FOLDER, 'latest')).rejects.toBeInstanceOf(IndexFetchError);
 
         const badProject = makeEngine((url) =>
-            Promise.resolve(url === INDEX_URL ? jsonResponse(index) : new Response('missing', { status: 404 }))
+            Promise.resolve(
+                url === INDEX_URL ? jsonResponse(index) : new Response('missing', { status: HttpStatus.NotFound })
+            )
         );
         await expect(badProject.setVersion(MOCK_FOLDER, 'latest')).rejects.toBeInstanceOf(ProjectFetchError);
     });

@@ -1,16 +1,7 @@
-import type {
-    APIApplicationCommandAutocompleteInteraction,
-    APIChatInputApplicationCommandInteraction,
-    APIContextMenuInteraction,
-    APIMessageComponentInteraction,
-    APIModalSubmitInteraction
-} from 'discord-api-types/v10';
+import type { Payloads } from './interaction/Payloads';
+import type { MiddlewareKind } from '@seedcord/core';
+import type { ValueOf } from 'type-fest';
 
-export type ValidInteractionTypes =
-    | APIChatInputApplicationCommandInteraction
-    | APIContextMenuInteraction
-    | APIMessageComponentInteraction
-    | APIModalSubmitInteraction
-    | APIApplicationCommandAutocompleteInteraction;
+export type ValidInteractionTypes = ValueOf<Payloads>;
 
-export type Repliables = Exclude<ValidInteractionTypes, APIApplicationCommandAutocompleteInteraction>;
+export type Repliables = Payloads[MiddlewareKind];

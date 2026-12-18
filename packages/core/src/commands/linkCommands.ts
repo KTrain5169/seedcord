@@ -76,13 +76,16 @@ function deployedIds(deploy: DeployResult): Map<string, DeployedId> {
             else if (existing !== command.id) ids.set(key, MULTI_GUILD);
         }
     }
-    // a global command's one id wins over any guild copy
+    // a global command's one id overwrites the id of any guild copy
     for (const command of deploy.get(GLOBAL_ID)?.values() ?? []) ids.set(commandKey(command), command.id);
     return ids;
 }
 
 function allDeployed(deploy: DeployResult): APIApplicationCommand[] {
-    return [...deploy.values()].flatMap((collection) => [...collection.values()]);
+    return deploy
+        .values()
+        .flatMap((collection) => collection.values())
+        .toArray();
 }
 
 function mentionOf(route: string, id: Snowflake | undefined): string {
@@ -102,8 +105,8 @@ class CommandLinker {
         const leaves = contextMenuLeaves(all);
         const inCode = uniqueRefs([
             ...slash.map(commandRefOf),
-            ...[...leaves.user].map((name) => ({ name, type: ApplicationCommandType.User })),
-            ...[...leaves.message].map((name) => ({ name, type: ApplicationCommandType.Message }))
+            ...leaves.user.values().map((name) => ({ name, type: ApplicationCommandType.User })),
+            ...leaves.message.values().map((name) => ({ name, type: ApplicationCommandType.Message }))
         ]);
 
         return {

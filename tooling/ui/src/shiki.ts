@@ -1,6 +1,9 @@
 import langBash from '@shikijs/langs/bash';
+import langDockerfile from '@shikijs/langs/dockerfile';
+import langFluent from '@shikijs/langs/fluent';
 import langJs from '@shikijs/langs/javascript';
 import langJson from '@shikijs/langs/json';
+import langJsonc from '@shikijs/langs/jsonc';
 import langJsx from '@shikijs/langs/jsx';
 import langToml from '@shikijs/langs/toml';
 import langTsx from '@shikijs/langs/tsx';
@@ -10,6 +13,7 @@ import { createHighlighterCore, type HighlighterCore } from 'shiki/core';
 import { createOnigurumaEngine } from 'shiki/engine/oniguruma';
 
 import { seedcordBrandDark, seedcordBrandLight } from './brandTheme';
+import { langHandlebars } from './langHandlebars';
 
 import type { DecorationItem, ShikiTransformer } from 'shiki';
 
@@ -21,7 +25,7 @@ const THEMES = {
 // shiki registers the bash grammar under all four names
 const SHELLS = ['bash', 'sh', 'shell', 'zsh'] as const;
 
-// shiki registers each grammar under its full name and its short alias. txt needs no grammar, shiki special-cases it
+// shiki registers each grammar under its full name and its short alias. txt doesn't need a grammar, shiki special-cases it
 const HIGHLIGHTABLE = [
     'ts',
     'typescript',
@@ -30,9 +34,14 @@ const HIGHLIGHTABLE = [
     'javascript',
     'jsx',
     'json',
+    'jsonc',
     'yaml',
     'yml',
     'toml',
+    'dockerfile',
+    'hbs',
+    'fluent',
+    'ftl',
     ...SHELLS,
     'txt',
     'text',
@@ -63,7 +72,20 @@ let highlighterPromise: Promise<HighlighterCore> | null = null;
 function ensureHighlighter(): Promise<HighlighterCore> {
     highlighterPromise ??= createHighlighterCore({
         themes: [seedcordBrandLight, seedcordBrandDark],
-        langs: [langTs, langTsx, langJs, langJsx, langJson, langYaml, langToml, langBash],
+        langs: [
+            langTs,
+            langTsx,
+            langJs,
+            langJsx,
+            langJson,
+            langJsonc,
+            langYaml,
+            langToml,
+            langDockerfile,
+            langHandlebars,
+            langBash,
+            langFluent
+        ],
         engine: createOnigurumaEngine(import('shiki/wasm'))
     });
     return highlighterPromise;
@@ -73,7 +95,7 @@ const EXTERNAL_URL_RE = /^https?:\/\//i;
 
 const NEW_TAB = { target: '_blank', rel: ['noreferrer', 'noopener'] };
 
-// transformerDecorations splits a token at any offset, so a link inside `: Foo` gets its own anchor
+// a link inside `: Foo` gets its own anchor because transformerDecorations splits a token at any offset
 function toDecorations(links: readonly CodeLink[]): DecorationItem[] {
     return links.map((link) => ({
         start: link.start,
@@ -87,7 +109,7 @@ function toDecorations(links: readonly CodeLink[]): DecorationItem[] {
 }
 
 const DARK_THEME = { theme: THEMES.dark } as const;
-// each token carries `color: light-dark(light, dark)`. shiki.css has the pre-2024 fallback
+// each token has `color: light-dark(light, dark)`. shiki.css has the pre-2024 fallback
 const BOTH_THEMES = { themes: THEMES, defaultColor: 'light-dark()' } as const;
 
 interface RenderOptions {
@@ -191,7 +213,8 @@ export async function highlightInlineToHtml(code: string, lang: HighlightLanguag
     try {
         const highlighter = await ensureHighlighter();
         const tokens = highlighter.codeToHtml(code, {
-            lang,
+            // otherwise the `//` in an address would highlight as a comment
+            lang: /^[a-z][a-z\d+.-]*:\/\//i.test(code) ? 'text' : lang,
             ...BOTH_THEMES,
             structure: 'inline'
         });

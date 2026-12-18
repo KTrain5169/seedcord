@@ -1,10 +1,11 @@
+import { PRODUCTION_SITES } from '@seedcord/brand';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { agentRules, readmeFeatures } from '@seedcord/ui/agents';
 
 import { FEED_PATH, twinPath } from '#lib/blog/paths';
-import { canonicalUrl, DOCS_URL, GUIDE_URL, REPO_URL, SITE_DESCRIPTION, SITE_URL } from '#lib/site';
+import { canonicalUrl, GUIDE_URL, REPO_URL, SITE_DESCRIPTION, SITE_URL } from '#lib/site';
 
 import type { PostSummary } from '#lib/blog/summary';
 
@@ -28,7 +29,7 @@ export const llmsText = (posts: readonly PostSummary[]): string => `# seedcord
 
 ${bullets(agentRules('home'))}
 
-seedcord is a class + decorator framework for building Discord bots in TypeScript. It routes interactions and events to your handler classes and runs your gates, lifecycle hooks and plugins, all typed end to end. A wrong route or option is a compile error before the bot connects. The gateway transport runs on the discord.js 14 client. The http transport has no discord.js dependency.
+seedcord is a class + decorator framework for building Discord bots in TypeScript. It routes interactions and events to your handler classes and runs your gates, lifecycle hooks and plugins, all typed end to end. A wrong route or option is a compile error before the bot connects. The gateway transport runs on the discord.js 14 client. The http transport doesn't depend on discord.js.
 
 ## Features
 
@@ -38,7 +39,7 @@ ${bullets(readmeFeatures(readFileSync(README, 'utf8')))}
 
 - Site: ${SITE_URL}
 - Guide index: ${GUIDE_URL}/llms.txt
-- Docs index: ${DOCS_URL}/llms.txt
+- Docs index: ${PRODUCTION_SITES.docs.url}/llms.txt
 - Blog feed: ${canonicalUrl(FEED_PATH)}
 - Source: ${REPO_URL}
 - License: Apache-2.0

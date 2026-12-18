@@ -10,7 +10,7 @@
   <a href="https://seedcord.org">Website</a> ·
   <a href="https://seedcord.org/guide">Guide</a> ·
   <a href="https://seedcord.org/docs">Reference</a> ·
-  <a href="https://discord.gg/DzFxY58WXf">Discord</a>
+  <a href="https://seedcord.org/chat/">Discord</a>
 </div>
 
 <br />
@@ -23,11 +23,13 @@
 
 ## About
 
-`@seedcord/gateway` is the transport for a gateway bot. It holds a websocket connection to Discord through the discord.js client, which also keeps the cache. That connection carries message, member, voice, and reaction events, and Discord only sends those over a websocket. Pick this transport when your bot reacts to any of them.
+`@seedcord/gateway` is the transport for a gateway bot. It holds a websocket connection to Discord through the discord.js client, which also keeps the cache. That connection delivers message, member, voice, and reaction events, and Discord only sends those over a websocket. Pick this transport when your bot reacts to any of them.
 
-A bot that only answers commands and components can use [`@seedcord/http`](https://www.npmjs.com/package/@seedcord/http) instead, which keeps no connection open and also runs on Cloudflare Workers.
+A bot that only answers commands and components can use [`@seedcord/http`](https://www.npmjs.com/package/@seedcord/http) instead, which doesn't keep a connection open and also runs on Cloudflare Workers.
 
-seedcord is pre-1.0, so a minor version can break your bot. Each release's changelog says what changed and how to update.
+seedcord finally has a release candidate! The framework is very stable now, though you may need to change your bot if we find things that need small breaking fixes. The changelog will have everything you need to safely update your bot.
+
+If you use a coding agent, point it at [`seedcord.org/guide/llms.txt`](https://seedcord.org/guide/llms.txt), which lists every page in the guide.
 
 ## Installation
 
@@ -38,7 +40,7 @@ pnpm add @seedcord/gateway discord.js @discordjs/builders envapt
 pnpm add -D seedcord vite typescript
 ```
 
-`discord.js`, `envapt`, and `typescript` are peer dependencies. `seedcord` is the CLI that runs the bot in dev and builds it.
+`discord.js`, `@discordjs/builders`, `envapt`, and `typescript` are peer dependencies. `seedcord` is the CLI that runs the bot in dev and builds it.
 
 ## Usage
 
@@ -58,14 +60,13 @@ export default new Seedcord({
             guilds: Envapter.getAs('TESTING_GUILD_IDS', Converters.array(), [])
         },
         events: { path: './events' }
-    },
-    subscribers: { path: null }
+    }
 });
 ```
 
 Read your environment through [envapt](https://envapt.materwelon.dev), the way `TESTING_GUILD_IDS` is read above. seedcord loads your `.env` files into envapt, and reads `DISCORD_BOT_TOKEN` from it too. envapt also reads your shell's variables, while `process.env` misses everything in your `.env` files.
 
-A file in `events/` reacts to any discord.js client event. Its handler reads the same arguments discord.js passes to `client.on()`:
+A file in `events/` reacts to any discord.js client event. Its handler receives the same arguments discord.js passes to `client.on()`:
 
 ```ts
 import { EventHandler, RegisterEvent } from '@seedcord/gateway';
@@ -88,5 +89,9 @@ Everything in [`@seedcord/core`](https://www.npmjs.com/package/@seedcord/core), 
 
 - `Seedcord`, which connects to Discord and holds the discord.js client
 - handlers that read discord.js objects, like a `ChatInputCommandInteraction`
-- event handlers for every discord.js client event, through `EventHandler` and `@RegisterEvent`
+- event handlers for every discord.js client event and for the webhook events that Discord posts when someone installs or removes your app, through `EventHandler` and `@RegisterEvent`
 - `getConfirmation`, which shows buttons and waits for the answer in one `await`
+
+---
+
+<p align="center"><sub>Built by <a href="https://github.com/materwelonDhruv">@materwelonDhruv</a></sub></p>

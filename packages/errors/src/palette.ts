@@ -1,15 +1,9 @@
+import { BRAND_COLORS } from '@seedcord/brand';
 import chalk from 'chalk';
 
 import { displayPath } from './displayPath';
 
 import type { ColorSupportLevel } from 'chalk';
-
-// @seedcord/ui carries the same three for the web
-export const BRAND = {
-    flesh: '#f04e36',
-    rind: '#6fab49',
-    pith: '#f8f6e8'
-} as const;
 
 // chalk turns color on only for a chromium user agent outside node
 export function setColorLevel(level: ColorSupportLevel): void {
@@ -19,7 +13,7 @@ export function setColorLevel(level: ColorSupportLevel): void {
 const SKY = '#8fc7ff';
 
 // truecolor because a terminal theme remaps chalk's 16-color names (blue turns orange in monokai)
-// chalk.hex reads the color level once, when it runs. a getter picks up a level set later, like the edge worker's
+// chalk.hex reads the color level once when it runs. a getter picks up a level set later, like the edge worker's
 export const paint = {
     // what the line is about, one per line
     get sky() {
@@ -44,13 +38,13 @@ export const paint = {
     },
     // brand marks
     get flesh() {
-        return chalk.hex(BRAND.flesh);
+        return chalk.hex(BRAND_COLORS.flesh);
     },
     get rind() {
-        return chalk.hex(BRAND.rind);
+        return chalk.hex(BRAND_COLORS.rind);
     },
     get pith() {
-        return chalk.hex(BRAND.pith);
+        return chalk.hex(BRAND_COLORS.pith);
     },
     // context around the subject
     mute: chalk.dim,

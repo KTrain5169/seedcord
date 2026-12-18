@@ -1,4 +1,5 @@
-import { settleWithin } from '@seedcord/core/node/internal';
+import { settleWithin } from '@seedcord/core/internal';
+import { asError } from '@seedcord/utils/internal';
 
 import { CodegenRunner } from '#commands/codegen/CodegenRunner';
 import { cliLogger } from '#core/cliLogger';
@@ -9,27 +10,27 @@ import { DevLock } from '#core/state/DevLock';
 import { startupShell } from '#src/core/ShellMode';
 import { resetChannelColors } from '#ui/channelColor';
 import { profileMark } from '#ui/profile';
+import { pressLine, recoveryFor } from '#ui/stores/changeNeeds';
 
 import { DevSession } from './DevSession';
-import { EdgeDevRuntime } from './runtime/EdgeDevRuntime';
-import { ServerDevRuntime } from './runtime/ServerDevRuntime';
+import { devRuntimeFor } from './runtime/devRuntimeFor';
 import { createTunnelCoordinator } from './tunnel/createTunnelCoordinator';
 import { TunnelRouter } from './tunnel/TunnelRouter';
 
-import type { ResolvedTarget, ResolvedTunnel } from '#core/config/schema';
-import type { StateFolder } from '#core/state/StateFolder';
+import type { ResolvedSeedcordConfig, ResolvedTunnel } from '#core/config/schema';
 import type { DevStore } from '#ui/stores/DevStore';
 import type { DevSessionDeps } from './DevSession';
 import type { DevRuntime } from './runtime/DevRuntime';
 import type { TunnelCoordinator } from './tunnel/TunnelCoordinator';
-import type { TypedOmit } from '@seedcord/types';
+import type { StateFolder } from '@seedcord/cli-prompts';
+import type { Except } from 'type-fest';
 
 const TUNNEL_TEARDOWN_MS = 3000;
 
-export interface DevRunnerDeps extends TypedOmit<DevSessionDeps, 'onListening'> {
+export interface DevRunnerDeps extends Except<DevSessionDeps, 'onDiscordEndpoints' | 'watchedSince'> {
     readonly projectLoader: Pick<ProjectLoader, 'readConfig'>;
     readonly tunnel: TunnelRouter;
-    readonly runtime: (target: ResolvedTarget) => DevRuntime;
+    readonly runtime: (config: ResolvedSeedcordConfig) => DevRuntime;
 }
 
 type NextStep = 'session' | 'disconnected' | 'quit';
@@ -57,7 +58,7 @@ export class DevRunner {
             codegen: CodegenRunner.create(quietSteps, codegenLogger),
             codegenLogger,
             tunnel: new TunnelRouter(makeCoordinator, tunnelLogger),
-            runtime: (target) => (target.kind === 'edge' ? new EdgeDevRuntime(target) : new ServerDevRuntime())
+            runtime: devRuntimeFor
         });
     }
 
@@ -81,10 +82,14 @@ export class DevRunner {
         }
     }
 
+    private get recoveryLine(): string {
+        return pressLine(recoveryFor(this.deps.store.getState().changeNeeds));
+    }
+
     private async parkDisconnected(): Promise<void> {
         const { store } = this.deps;
         store.setPhase('disconnected');
-        store.setStatus('Disconnected. Press r to restart.');
+        store.setStatus(`Disconnected. ${this.recoveryLine}`);
         store.setBusy(false);
         await this.waitForSignal();
         store.setBusy(true);
@@ -93,8 +98,8 @@ export class DevRunner {
     private async parkError(error: unknown): Promise<void> {
         const { store } = this.deps;
         store.setPhase('error');
-        store.setError(Error.isError(error) ? error : new Error(String(error)));
-        store.setStatus('Press r to restart.');
+        store.setError(asError(error));
+        store.setStatus(this.recoveryLine);
         store.setBusy(false);
         await this.waitForSignal();
         store.setBusy(true);
@@ -106,15 +111,18 @@ export class DevRunner {
         store.setPhase('starting');
         store.setBusy(true);
         const restarts = this.restarts;
+        // taken before readConfig() so a config edit during the load still asks for a restart
+        const watchedSince = Date.now();
         await using loaded = await this.deps.projectLoader.readConfig();
         const { config, files } = loaded;
-        // a key pressed during the config load had no session to stop
+        // a key pressed during the config load didn't have a session to stop
         if (this.next !== 'session' || this.restarts !== restarts) return;
         profileMark('config');
         store.setIdleAnimation(config.idleAnimation);
-        this.currentSession = new DevSession(config, files, this.deps.runtime(config.target), {
+        this.currentSession = new DevSession(config, files, this.deps.runtime(config), {
             ...this.deps,
-            onListening: (port, instance) => void tunnel.route(config.tunnel, port, instance)
+            watchedSince,
+            onDiscordEndpoints: (bot) => void tunnel.route(config.tunnel, bot)
         });
 
         try {
@@ -123,12 +131,17 @@ export class DevRunner {
             store.setBusy(true);
             await this.currentSession.stop();
             this.currentSession = null;
+            store.clearPrompt();
         }
     }
 
-    // every caller drops this promise, so run() awaits it
-    public async quit(): Promise<void> {
-        this.quitting ??= this.runQuit();
+    // run() awaits this promise because callers don't
+    public quit(): Promise<void> {
+        if (this.quitting) return this.quitting;
+        // set before runQuit() because its first setPhase() can call quit() again through a store listener
+        const quitting = Promise.withResolvers<undefined>();
+        this.quitting = quitting.promise;
+        this.runQuit().then(() => quitting.resolve(undefined), quitting.reject);
         return this.quitting;
     }
 
@@ -152,9 +165,9 @@ export class DevRunner {
         this.signalResolve?.();
     }
 
-    // the tunnel stays up because a disconnect is a short parked state the user leaves by pressing r
+    // this keeps the tunnel up because a disconnect is a short parked state the user leaves by pressing r
     public async disconnect(): Promise<void> {
-        // waking the signal while already parked would fall through and start a fresh session
+        // waking the signal while it is already parked would fall through and start a fresh session
         if (this.next !== 'session') return;
         this.next = 'disconnected';
         await this.currentSession?.stop();
@@ -164,6 +177,10 @@ export class DevRunner {
     public refreshCommands(shouldRefresh: boolean): void {
         this.deps.store.clearPrompt();
         this.currentSession?.refreshCommands(shouldRefresh);
+    }
+
+    public writeTypes(): void {
+        this.currentSession?.writeTypes();
     }
 
     private async waitForSignal(): Promise<void> {

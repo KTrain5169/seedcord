@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { REST } from '@discordjs/rest';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { Notice } from '#stops/Notice';
 import { HandledException } from '#subscribers/default/HandledException';
@@ -16,7 +16,7 @@ class Boom extends Notice {
         super('boom');
     }
 
-    render(): ReplyResponse {
+    override render(): ReplyResponse {
         return { components: [] };
     }
 }
@@ -33,8 +33,8 @@ const source: InteractionFaultSource = {
     raw: {}
 };
 
-// justified: the Subscriber base only stores core
-const core = {} as unknown as CoreBase;
+// justified: WebhookLog reads only rest off the core
+const core = { rest: new REST() } as unknown as CoreBase;
 
 afterEach(() => {
     vi.restoreAllMocks();
@@ -46,10 +46,15 @@ describe('the two default reporters', () => {
         const origin = 'slash:ban';
         const dispatchId = 'd-1';
 
-        await new UnknownException({ uuid: randomUUID(), dispatchId, error: new Boom(), origin }, core).execute();
+        await new UnknownException(
+            { uuid: randomUUID(), dispatchId, error: new Boom(), origin },
+            core,
+            'unknownException'
+        ).execute();
         await new HandledException(
             { denial: new Boom(), uuid: randomUUID(), dispatchId, origin, source },
-            core
+            core,
+            'handledException'
         ).execute();
 
         expect(post).toHaveBeenCalledTimes(2);

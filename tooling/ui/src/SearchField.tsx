@@ -1,42 +1,14 @@
 'use client';
 
-import { LoaderCircle, Search, X } from 'lucide-react';
+import { cn } from 'cn';
+import { LoaderCircle, Search } from 'lucide-react';
 
-import { Button } from './Button';
-import { Icon } from './Icon';
+import { CloseControls } from './CloseControls';
 import { IconSwap } from './IconSwap';
 import { Input } from './Input';
-import { cn } from './lib/cn';
+import { useSearchDialogListExpanded } from './SearchDialog';
 
 import type { KeyboardEvent, ReactElement, ReactNode, RefObject } from 'react';
-
-function CloseControls({ onClose, label }: { onClose: () => void; label: string }): ReactElement {
-    return (
-        <>
-            <Button
-                variant="ghost"
-                size="icon"
-                onClick={onClose}
-                aria-label={label}
-                className={cn('text-subtle size-9 rounded-md hover:text-(--text) sm:hidden')}
-            >
-                <Icon icon={X} size={16} aria-hidden />
-            </Button>
-            <Button
-                variant="ghost"
-                onClick={onClose}
-                aria-label={label}
-                className={cn(
-                    'text-subtle hidden h-auto items-center rounded-md border border-(--border)',
-                    'bg-(--surface-moderate) px-2 py-1 text-xs leading-none font-semibold tracking-wide uppercase',
-                    'hover:bg-(--surface-moderate) hover:text-(--text) sm:inline-flex'
-                )}
-            >
-                Esc
-            </Button>
-        </>
-    );
-}
 
 export interface SearchFieldProps {
     inputRef: RefObject<HTMLInputElement | null>;
@@ -47,8 +19,8 @@ export interface SearchFieldProps {
     label: string;
     closeLabel: string;
     placeholder?: string;
+    maxLength?: number;
     listboxId: string;
-    listExpanded: boolean;
     activeId?: string | undefined;
     isSearching?: boolean;
     leading?: ReactNode;
@@ -65,16 +37,18 @@ export function SearchField({
     label,
     closeLabel,
     placeholder = 'Search…',
+    maxLength,
     listboxId,
-    listExpanded,
     activeId,
     isSearching = false,
     leading,
     trailing,
     aboveOnMobile
 }: SearchFieldProps): ReactElement {
+    const listExpanded = useSearchDialogListExpanded();
+
     return (
-        <div className={cn('px-4 py-3', listExpanded && 'border-border border-b')}>
+        <>
             {aboveOnMobile ? <div className={cn('mb-2 sm:hidden')}>{aboveOnMobile}</div> : null}
             <Input
                 ref={inputRef}
@@ -88,6 +62,7 @@ export function SearchField({
                 onChange={(event) => onValueChange(event.target.value)}
                 onKeyDown={onKeyDown}
                 placeholder={placeholder}
+                maxLength={maxLength}
                 aria-label={label}
                 variant="ghost"
                 className={cn(
@@ -117,6 +92,6 @@ export function SearchField({
                     </span>
                 }
             />
-        </div>
+        </>
     );
 }

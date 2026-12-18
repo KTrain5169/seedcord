@@ -2,7 +2,7 @@ import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { SeedcordErrorCode } from '@seedcord/errors';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { copyEdgeBotForTest, edgeBuildRunner } from './edgeBot';
 
@@ -15,7 +15,7 @@ describe('seedcord build boots an edge bot in workerd', () => {
             code: SeedcordErrorCode.CliEdgeBootFailed,
             message: expect.stringContaining('Disallowed operation called within global scope') as string
         });
-    }, 120_000);
+    });
 
     it('boots the next build after a worker that failed to start', async () => {
         const broken = await copyEdgeBotForTest();

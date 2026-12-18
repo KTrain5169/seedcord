@@ -2,8 +2,8 @@ import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 import { SeedcordErrorCode, isSeedcordError } from '@seedcord/errors';
-import { toPosixPath } from '@seedcord/utils/internal';
-import { assert, describe, it, expect, onTestFinished, vi } from 'vitest';
+import { botFolder, toPosixPath } from '@seedcord/utils/internal';
+import { assert, describe, it, expect, onTestFinished, vi } from 'vite-plus/test';
 
 import { ProjectLoader } from '#core/config/ProjectLoader';
 import { openModuleLoader } from '#core/modules/openModuleLoader';
@@ -38,7 +38,8 @@ describe('ProjectLoader', () => {
         expect(resolved.target).toEqual({
             kind: 'server',
             start: resolve(projectDir, 'src/index.ts'),
-            outDir: resolve(projectDir, 'dist')
+            outDir: resolve(projectDir, 'dist'),
+            preload: []
         });
         expect(resolved.build.tsconfig).toBeUndefined();
     });
@@ -92,7 +93,7 @@ describe('ProjectLoader', () => {
 });
 
 describe('ProjectLoader target', () => {
-    it('targets a server when the config folder has no cloudflare.config.ts', async () => {
+    it("targets a server when the config folder doesn't have a cloudflare.config.ts", async () => {
         const { projectDir, load } = projectWith(MINIMAL);
 
         const { target } = await load();
@@ -150,14 +151,14 @@ describe('ProjectLoader target', () => {
         });
     });
 
-    it('throws CliTsconfigNotFound for a cloudflare.config.ts with no tsconfig', async () => {
+    it('throws CliTsconfigNotFound for a cloudflare.config.ts without a tsconfig', async () => {
         const { projectDir, load } = projectWith(EDGE_MINIMAL);
         writeEdgeConfig(projectDir);
 
         await expect(load()).rejects.toMatchObject({ code: SeedcordErrorCode.CliTsconfigNotFound });
     });
 
-    it('throws CliWorkerdConditionWithoutCloudflareConfig for the workerd condition with no cloudflare.config.ts', async () => {
+    it('throws CliWorkerdConditionWithoutCloudflareConfig for the workerd condition without a cloudflare.config.ts', async () => {
         const { projectDir, load } = projectWith(MINIMAL);
         writeTsconfig(projectDir, { customConditions: ['workerd'] });
 
@@ -205,8 +206,8 @@ describe('ProjectLoader on an edge bot', () => {
         });
     });
 
-    it('reads the dev port from port', async () => {
-        const { load } = edgeProjectWith({ ...EDGE_MINIMAL, port: 9000 });
+    it('reads the dev port from dev.port', async () => {
+        const { load } = edgeProjectWith({ ...EDGE_MINIMAL, dev: { port: 9000 } });
 
         const { target } = await load();
 
@@ -221,7 +222,7 @@ describe('ProjectLoader on an edge bot', () => {
         );
         writeFileSync(
             join(projectDir, 'seedcord.config.ts'),
-            "import { env } from 'cloudflare:workers';\n\nexport default { root: './src', instance: './bot.ts', port: Number(env.DEV_PORT) };\n"
+            "import { env } from 'cloudflare:workers';\n\nexport default { root: './src', instance: './bot.ts', dev: { port: Number(env.DEV_PORT) } };\n"
         );
 
         await using project = await openProject(new ProjectLoader(openModuleLoader, new ShellMode()), projectDir);
@@ -229,13 +230,105 @@ describe('ProjectLoader on an edge bot', () => {
         expect(project.config.target).toMatchObject({ kind: 'edge', port: 4321 });
     });
 
-    it.each([-1, 65_536, 80.5, '8787'])('throws CliConfigInvalidField for a port of %j', async (port) => {
-        const { load } = edgeProjectWith({ ...EDGE_MINIMAL, port });
+    it.each([-1, 65_536, 80.5, '8787'])('throws CliConfigInvalidField for a dev.port of %j', async (port) => {
+        const { load } = edgeProjectWith({ ...EDGE_MINIMAL, dev: { port } });
 
         await expect(load()).rejects.toMatchObject({
             code: SeedcordErrorCode.CliConfigInvalidField,
-            message: expect.stringContaining('port') as string
+            message: expect.stringContaining('dev.port') as string
         });
+    });
+});
+
+describe('ProjectLoader make', () => {
+    it('reads templates from ./templates beside the config without helpers by default', async () => {
+        const { projectDir, load } = projectWith(MINIMAL);
+
+        const { make } = await load();
+
+        expect(make).toEqual({ templates: resolve(projectDir, 'templates'), helpers: {} });
+    });
+
+    it('resolves make.templates against the config folder and keeps make.helpers', async () => {
+        const shout = (value: string): string => value.toUpperCase();
+        const { projectDir, load } = projectWith({ ...MINIMAL, make: { templates: './tpl', helpers: { shout } } });
+
+        const { make } = await load();
+
+        expect(make).toEqual({ templates: resolve(projectDir, 'tpl'), helpers: { shout } });
+    });
+
+    it.each([
+        ['make', 'templates'],
+        ['make.templates', { templates: 3 }],
+        ['make.helpers', { helpers: 'shout' }],
+        ['make.helpers.shout', { helpers: { shout: 'loud' } }],
+        ['make.helpers.pascal', { helpers: { pascal: (text: string) => text } }],
+        ['make.helpers.name', { helpers: { name: (text: string) => text } }],
+        ['make.helpers.each', { helpers: { each: (text: string) => text } }]
+    ])('throws CliConfigInvalidField naming %s for a malformed make', async (field, make) => {
+        const { load } = projectWith({ ...MINIMAL, make });
+
+        await expect(load()).rejects.toMatchObject({
+            code: SeedcordErrorCode.CliConfigInvalidField,
+            message: expect.stringContaining(field) as string
+        });
+    });
+});
+
+describe('ProjectLoader emojis', () => {
+    it.each([
+        ['./emojis by default', undefined, 'emojis'],
+        ['emojis.dir', { dir: './assets/emojis' }, 'assets/emojis']
+    ])('reads the emoji folder from %s, beside the config', async (_from, emojis, folder) => {
+        const { projectDir, load } = projectWith({ ...MINIMAL, root: './src', emojis });
+
+        const resolved = await load();
+
+        expect(resolved.emojis).toEqual({ dir: resolve(projectDir, folder) });
+    });
+
+    it.each([
+        ['emojis', './emojis'],
+        ['emojis.dir', { dir: 3 }],
+        // an empty path would resolve to the config's own folder
+        ['emojis.dir', { dir: '' }]
+    ])('throws CliConfigInvalidField naming %s for a malformed emojis', async (field, emojis) => {
+        const { load } = projectWith({ ...MINIMAL, emojis });
+
+        await expect(load()).rejects.toMatchObject({
+            code: SeedcordErrorCode.CliConfigInvalidField,
+            message: expect.stringContaining(field) as string
+        });
+    });
+});
+
+describe('ProjectLoader client', () => {
+    it.each([
+        ['./client by default', undefined, 'client'],
+        ['client.dir', { dir: './web' }, 'web']
+    ])('reads the pages folder from %s, beside the config', async (_from, client, folder) => {
+        const { projectDir, load } = projectWith({ ...MINIMAL, root: './src', client });
+
+        const resolved = await load();
+
+        expect(resolved.client).toEqual({ dir: resolve(projectDir, folder) });
+    });
+
+    it.each([
+        ['outside the config folder', './src', '../web'],
+        ['the config folder itself', './src', '.'],
+        ['a folder that holds root', './src/bot', './src']
+    ])('throws CliClientDirUnusable for a pages folder that is %s', async (_case, root, dir) => {
+        const { load } = projectWith({ ...MINIMAL, root, client: { dir } });
+
+        await expect(load()).rejects.toHaveProperty('code', SeedcordErrorCode.CliClientDirUnusable);
+    });
+
+    it('throws CliConfigInvalidField when client is a string', async () => {
+        const { load } = projectWith({ ...MINIMAL, client: './web' });
+
+        await expect(load()).rejects.toHaveProperty('code', SeedcordErrorCode.CliConfigInvalidField);
     });
 });
 
@@ -261,7 +354,7 @@ describe('ProjectLoader paths with a #', () => {
         });
     });
 
-    it('lists each # name once, leaving out what sits under a # folder', async () => {
+    it('lists each # name once, without the entries inside a # folder', async () => {
         const { projectDir, load } = projectWith(MINIMAL);
         mkdirSync(join(projectDir, 'old#handlers', 'sub'), { recursive: true });
         writeFileSync(join(projectDir, 'old#handlers', 'a.ts'), '');
@@ -288,7 +381,7 @@ describe('ProjectLoader paths with a #', () => {
 });
 
 describe('ProjectLoader validation', () => {
-    it('throws CliConfigNotFound for a folder with no seedcord config', async () => {
+    it('throws CliConfigNotFound for a folder without a seedcord config', async () => {
         const open: OpenModules = () => Promise.reject(new Error('never opened'));
 
         await expect(new ProjectLoader(open, new ShellMode()).readConfig(tempProject())).rejects.toMatchObject({
@@ -307,7 +400,7 @@ describe('ProjectLoader validation', () => {
         expect(modules.loaders).toEqual([{ loads: 'config', closed: true }]);
     });
 
-    it('closes the config loader once the project opens, and the bot loader with the project', async () => {
+    it('closes the config loader once the project opens, and the bot loader and root with the project', async () => {
         const projectDir = tempProject();
         writeFileSync(join(projectDir, 'seedcord.config.ts'), '');
         const modules = stubModulesExporting(MINIMAL);
@@ -319,17 +412,21 @@ describe('ProjectLoader validation', () => {
                 { loads: 'bot', closed: false }
             ]);
             expect(project.config.instance).toBe(resolve(projectDir, 'bot.ts'));
+            expect(() => botFolder('.')).not.toThrow();
         }
 
         expect(modules.loaders).toEqual([
             { loads: 'config', closed: true },
             { loads: 'bot', closed: true }
         ]);
+        expect(() => botFolder('.')).toThrow(
+            expect.objectContaining({ code: SeedcordErrorCode.CoreDirectoryRootUnknown })
+        );
     });
 
     it('resolves each tunnel shape into a mode', async () => {
         const tunnelOf = async (tunnel: unknown): Promise<ResolvedSeedcordConfig['tunnel']> => {
-            const resolved = await projectWith({ ...MINIMAL, tunnel }).load();
+            const resolved = await projectWith({ ...MINIMAL, dev: { tunnel } }).load();
             return resolved.tunnel;
         };
 
@@ -343,9 +440,9 @@ describe('ProjectLoader validation', () => {
     });
 
     it.each([['yes'], ['http://bot.example.com'], [42]])('rejects %s as a tunnel', async (tunnel) => {
-        await expect(projectWith({ ...MINIMAL, tunnel }).load()).rejects.toMatchObject({
+        await expect(projectWith({ ...MINIMAL, dev: { tunnel } }).load()).rejects.toMatchObject({
             code: SeedcordErrorCode.CliConfigInvalidField,
-            message: expect.stringContaining('tunnel in the seedcord config') as string
+            message: expect.stringContaining('dev.tunnel in the seedcord config') as string
         });
     });
 
@@ -356,12 +453,43 @@ describe('ProjectLoader validation', () => {
         });
     });
 
+    it('resolves a relative preload path against root, keeps an absolute one, and keeps a package name, in list order', async () => {
+        const config = { ...MINIMAL, root: './src', preload: ['./sentry.ts', '@acme/otel'] };
+        const { projectDir, load } = projectWith(config);
+        config.preload.push(join(projectDir, 'src/otel.ts'));
+
+        const { target } = await load();
+
+        assert(target.kind === 'server');
+        expect(target.preload).toEqual([
+            { kind: 'file', specifier: resolve(projectDir, 'src/sentry.ts') },
+            { kind: 'package', specifier: '@acme/otel' },
+            { kind: 'file', specifier: resolve(projectDir, 'src/otel.ts') }
+        ]);
+    });
+
+    it('throws CorePathOutsideRoot for a preload file outside root', async () => {
+        const { projectDir, load } = projectWith({ ...MINIMAL, root: './src', preload: ['../sentry.ts'] });
+
+        await expect(load()).rejects.toMatchObject({
+            code: SeedcordErrorCode.CorePathOutsideRoot,
+            message: expect.stringContaining(toPosixPath(join(projectDir, 'sentry.ts'))) as string
+        });
+    });
+
+    it.each([['./sentry.ts'], [['./sentry.ts', 42]], [['']]])('rejects %j as preload', async (preload) => {
+        await expect(projectWith({ ...MINIMAL, preload }).load()).rejects.toMatchObject({
+            code: SeedcordErrorCode.CliConfigInvalidField,
+            message: expect.stringContaining('preload in the seedcord config') as string
+        });
+    });
+
     it('resolves an export build when build.start is unset', async () => {
         const { projectDir, load } = projectWith({ instance: './bot.ts' });
 
         const { target } = await load();
 
-        expect(target).toEqual({ kind: 'server', start: undefined, outDir: resolve(projectDir, 'dist') });
+        expect(target).toEqual({ kind: 'server', start: undefined, outDir: resolve(projectDir, 'dist'), preload: [] });
     });
 
     it('rejects an empty build.start', async () => {
@@ -372,7 +500,7 @@ describe('ProjectLoader validation', () => {
     });
 
     it('reports every missing and invalid field at once', async () => {
-        const error: unknown = await projectWith({ tunnel: 'yes', build: { outDir: 1 } })
+        const error: unknown = await projectWith({ dev: { tunnel: 'yes' }, build: { outDir: 1 } })
             .load()
             .catch((caught: unknown) => caught);
 
@@ -381,18 +509,18 @@ describe('ProjectLoader validation', () => {
             { code: SeedcordErrorCode.CliConfigInvalidField },
             {
                 code: SeedcordErrorCode.CliConfigInvalidField,
-                message: expect.stringContaining('tunnel in the seedcord config') as string
+                message: expect.stringContaining('build.outDir in the seedcord config') as string
             },
             {
                 code: SeedcordErrorCode.CliConfigInvalidField,
-                message: expect.stringContaining('build.outDir in the seedcord config') as string
+                message: expect.stringContaining('dev.tunnel in the seedcord config') as string
             }
         ]);
     });
 
-    it('carries hmr config through and resolves the typecheck tsconfig', async () => {
+    it('passes hmr config through and resolves the typecheck tsconfig', async () => {
         const hmr = { restart: ['**/*.json'], typecheck: { tsconfig: './tsconfig.dev.json' } };
-        const { projectDir, load } = projectWith({ ...MINIMAL, hmr });
+        const { projectDir, load } = projectWith({ ...MINIMAL, dev: { hmr } });
 
         const resolved = await load();
 
@@ -400,7 +528,7 @@ describe('ProjectLoader validation', () => {
         expect(resolved.typecheck).toEqual({ enabled: true, tsconfig: resolve(projectDir, 'tsconfig.dev.json') });
     });
 
-    it('leaves typecheck off when the config omits it', async () => {
+    it("doesn't enable typecheck when the config doesn't set it", async () => {
         const { typecheck } = await projectWith(MINIMAL).load();
 
         expect(typecheck).toEqual({ enabled: false });
@@ -411,11 +539,11 @@ describe('ProjectLoader validation', () => {
     });
 
     it.each([
-        [{ restart: 'nope' }, 'hmr.restart in the seedcord config must be an array of strings.'],
-        [{ rollback: 'nope' }, 'hmr.rollback in the seedcord config must be a boolean.'],
-        [{ typecheck: 'nope' }, 'hmr.typecheck in the seedcord config must be a boolean or an object.']
+        [{ restart: 'nope' }, 'dev.hmr.restart in the seedcord config must be an array of strings.'],
+        [{ rollback: 'nope' }, 'dev.hmr.rollback in the seedcord config must be a boolean.'],
+        [{ typecheck: 'nope' }, 'dev.hmr.typecheck in the seedcord config must be a boolean or an object.']
     ])('rejects hmr %o', async (hmr, message) => {
-        await expect(projectWith({ ...MINIMAL, hmr }).load()).rejects.toMatchObject({
+        await expect(projectWith({ ...MINIMAL, dev: { hmr } }).load()).rejects.toMatchObject({
             code: SeedcordErrorCode.CliConfigInvalidField,
             message
         });
@@ -428,9 +556,16 @@ describe('ProjectLoader validation', () => {
     });
 
     it('rejects a non-boolean idleAnimation', async () => {
-        await expect(projectWith({ ...MINIMAL, idleAnimation: 'nope' }).load()).rejects.toMatchObject({
+        await expect(projectWith({ ...MINIMAL, dev: { idleAnimation: 'nope' } }).load()).rejects.toMatchObject({
             code: SeedcordErrorCode.CliConfigInvalidField,
-            message: 'idleAnimation in the seedcord config must be a boolean.'
+            message: 'dev.idleAnimation in the seedcord config must be a boolean.'
+        });
+    });
+
+    it('rejects a non-boolean telemetry', async () => {
+        await expect(projectWith({ ...MINIMAL, telemetry: 'off' }).load()).rejects.toMatchObject({
+            code: SeedcordErrorCode.CliConfigInvalidField,
+            message: 'telemetry in the seedcord config must be a boolean.'
         });
     });
 
@@ -443,7 +578,7 @@ describe('ProjectLoader validation', () => {
 });
 
 describe('ProjectLoader files', () => {
-    it('lists no folders when the config leaves files out', async () => {
+    it("lists zero folders when the config doesn't list files", async () => {
         const { files } = await projectWith(MINIMAL).load();
 
         expect(files).toEqual([]);

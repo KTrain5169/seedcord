@@ -1,24 +1,15 @@
-import { Bus } from '@seedcord/core';
-import {
-    attachmentsOf,
-    bindBotColor,
-    busLoggerOf,
-    connectDevChannel,
-    HmrManager,
-    SubscriberLoader
-} from '@seedcord/core/internal';
+import { bindBotColor, busLoggerOf, HostHmr, wrapRestCalls, SubscriberLoader } from '@seedcord/core/internal';
 import { CoordinatedShutdown, CoordinatedStartup, ServerHost } from '@seedcord/core/node';
-import { HealthCheck, shutdownOf, StartupPhase } from '@seedcord/core/node/internal';
-import { MemoryRateLimiter } from '@seedcord/rate-limiter';
-import { HostAugmentTarget, HostVersion, SeedcordBrand } from '@seedcord/types/internal';
-import { Envapter } from 'envapt';
+import { StartupPhase } from '@seedcord/core/node/internal';
+import { HostReader, HostAugmentTarget, HostVersion, SeedcordBrand } from '@seedcord/types/internal';
 
-import { Bot } from './bot/Bot';
+import { Bot, webhookReceiverOf } from './bot/Bot';
+import { gatewayReader } from './handlers/gatewayReader';
 import { version as packageVersion } from './version';
 
 import type { GatewayConfig } from './interfaces/Config';
 import type { REST } from '@discordjs/rest';
-import type { IRateLimiter } from '@seedcord/types';
+import type { DiscordAnswers, HmrManager } from '@seedcord/core/internal';
 import type { SeedcordInstance } from '@seedcord/types/internal';
 
 /**
@@ -34,12 +25,8 @@ export class Seedcord extends ServerHost<'gateway'> implements SeedcordInstance 
     public readonly [HostAugmentTarget] = '@seedcord/gateway';
     /** @internal */
     public readonly [HostVersion]: string = packageVersion;
-
-    readonly #healthCheck?: HealthCheck | undefined;
-    readonly #hmrManager: HmrManager;
-
-    /** @see {@link Bus} */
-    public readonly bus: Bus;
+    /** @internal */
+    public readonly [HostReader] = gatewayReader;
 
     readonly #subscribers: SubscriberLoader;
 
@@ -54,29 +41,31 @@ export class Seedcord extends ServerHost<'gateway'> implements SeedcordInstance 
         return this.bot.applicationId;
     }
 
-    /** @see {@link IRateLimiter} */
-    public readonly rateLimiter: IRateLimiter;
-
     /**
      * @param config - Bot configuration including paths and Discord client options
-     * @throws A **SeedcordError** when another `Seedcord` exists in this process and has not shut down.
-     * @throws A **SeedcordError** when the running Node or Bun is older than the range in `engines`.
+     * @throws A **SeedcordError** with `CoreSingletonViolation` when another `Seedcord` exists in this process and has not shut down.
+     * @throws A **SeedcordError** with `UnsupportedRuntimeVersion` when the running Node or Bun is older than the range in `engines`.
      */
     constructor(public readonly config: GatewayConfig) {
-        super('gateway', new CoordinatedShutdown(config.lifecycle?.shutdownDeadline), new CoordinatedStartup());
+        super(
+            'gateway',
+            new CoordinatedShutdown(config.lifecycle?.shutdownDeadline),
+            new CoordinatedStartup(),
+            config.kv
+        );
 
         bindBotColor(() => this.config.botColor);
 
-        this.#hmrManager = new HmrManager();
-        this.#hmrManager.init(connectDevChannel());
-        this.bus = new Bus(this);
-        this.#subscribers = new SubscriberLoader(this.bus, config.subscribers.path);
+        this.#subscribers = new SubscriberLoader(this.bus, config.subscribers, this);
         this.bot = new Bot(this);
-        this.rest = this.bot.client.rest;
-        this.rateLimiter = config.store ?? new MemoryRateLimiter();
-        this.#healthCheck = HealthCheck.fromOption(shutdownOf(this), config.healthCheck);
+        this.rest = wrapRestCalls(this, this.bot.client.rest);
 
         this.#registerStartupTasks();
+    }
+
+    /** @internal */
+    protected override get discordAnswers(): DiscordAnswers {
+        return { webhookEvents: webhookReceiverOf(this.bot) };
     }
 
     /** The bot's discord username, populated after login. */
@@ -85,22 +74,14 @@ export class Seedcord extends ServerHost<'gateway'> implements SeedcordInstance 
     }
 
     #registerStartupTasks(): void {
-        if (Envapter.isDevelopment || Envapter.isTest) this.#registerHmrAwareModules();
+        const hmr = this[HostHmr];
+        if (hmr) this.#registerHmrAwareModules(hmr);
 
         this.startup.addTask(StartupPhase.Configuration, 'bus-initialization', async () => {
             busLoggerOf(this.bus).utils.initialization('Subscribers', 'start');
             await this.#subscribers.init();
             busLoggerOf(this.bus).utils.initialization('Subscribers', 'end');
         });
-    }
-
-    /** @internal */
-    protected override async openHealth(): Promise<void> {
-        const healthCheck = this.#healthCheck;
-        if (!healthCheck) return;
-        healthCheck.logger.utils.initialization('HealthCheck', 'start');
-        await healthCheck.init();
-        healthCheck.logger.utils.initialization('HealthCheck', 'end');
     }
 
     /**
@@ -112,13 +93,11 @@ export class Seedcord extends ServerHost<'gateway'> implements SeedcordInstance 
         return this.init();
     }
 
-    #registerHmrAwareModules(): void {
+    #registerHmrAwareModules(hmr: HmrManager): void {
+        this.bot.pauseDuringReloads(hmr);
         this.startup.addTask(StartupPhase.Configuration, 'hmr-registration', async () => {
-            this.#hmrManager.register(this.bot);
-            this.#hmrManager.register(this.#subscribers);
-            for (const { instance } of attachmentsOf(this)) {
-                this.#hmrManager.register(instance);
-            }
+            hmr.register(this.bot);
+            hmr.register(this.#subscribers);
             await Promise.resolve();
         });
     }

@@ -13,21 +13,24 @@ import { wrapLines } from './wrapLines';
 import type { Steps } from './Steps';
 import type { Terminal } from './terminal';
 import type { LinePrefix } from './wrapLines';
+import type { UsageOutput } from '@seedcord/cli-prompts';
 
 interface StepPrinterOptions<Label extends string> {
     command: string;
     labels: readonly Label[];
     verbose: boolean;
+    rows?: boolean;
     stdout?: Terminal;
     stderr?: Terminal;
 }
 
 const DETAIL_KEY_WIDTH = 10;
 
-export class StepPrinter<Label extends string> implements Steps<Label> {
+export class StepPrinter<Label extends string> implements Steps<Label>, UsageOutput {
     private readonly command: string;
     private readonly labelWidth: number;
     private readonly verbose: boolean;
+    private readonly rows: boolean;
     private readonly stdout: Terminal;
     private readonly stderr: Terminal;
 
@@ -35,12 +38,14 @@ export class StepPrinter<Label extends string> implements Steps<Label> {
         command,
         labels,
         verbose,
+        rows = true,
         stdout = process.stdout,
         stderr = process.stderr
     }: StepPrinterOptions<Label>) {
         this.command = command;
-        this.labelWidth = Math.max(...labels.map((label) => label.length));
+        this.labelWidth = StepRow.labelWidth(labels);
         this.verbose = verbose;
+        this.rows = rows;
         this.stdout = stdout;
         this.stderr = stderr;
     }
@@ -52,15 +57,18 @@ export class StepPrinter<Label extends string> implements Steps<Label> {
     public async step<Result>(
         label: Label,
         task: () => Promise<Result>,
-        note?: (result: Result) => string
+        note?: (result: Result) => string,
+        lines?: (result: Result) => readonly string[]
     ): Promise<Result> {
+        if (!this.rows) return task();
+
         // bound before holdOutput swaps stdout.write for its own
         const write = this.stdout.write.bind(this.stdout);
         const row = new StepRow({ write, label, labelWidth: this.labelWidth, animate: Boolean(this.stdout.isTTY) });
         const held = holdOutput(this.stdout, this.stderr, this.verbose, (line) => row.printAbove(line));
 
         return row.run(task, {
-            done: (result) => ({ lines: held.release(), note: note?.(result) }),
+            done: (result) => ({ lines: [...held.release(), ...(lines?.(result) ?? [])], note: note?.(result) }),
             linesUnderFailure: () => held.release()
         });
     }
@@ -73,11 +81,15 @@ export class StepPrinter<Label extends string> implements Steps<Label> {
         this.stdout.write(`  ${levelMark('warn')} ${text}\n`);
     }
 
+    public answer(label: string, shown: string): void {
+        this.line(StepRow.answered(label, this.labelWidth, StepRow.inTimeColumn(shown)));
+    }
+
     public line(text = ''): void {
         this.stdout.write(text === '' ? '\n' : `  ${text}\n`);
     }
 
-    // piped output stays on one line
+    // piped output prints on one line
     public wrapped(text: string, { first, rest }: LinePrefix): void {
         this.stdout.write(wrapLines(text, widthOf(this.stdout), { first: `  ${first}`, rest: `  ${rest}` }));
     }

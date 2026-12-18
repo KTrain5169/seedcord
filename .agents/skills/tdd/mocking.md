@@ -2,9 +2,9 @@
 
 Mock at system boundaries only:
 
-- The Discord gateway and REST client (the seedcord tests stub the client; `mock/` runs a real one for integration).
-- Time and randomness (`vi.useFakeTimers()`, see the CooldownManager tests).
-- The filesystem, sometimes (the command/event loaders read from a temp dir via `TestEnvironment`).
+- The Discord gateway and REST client (the seedcord tests stub the client and the bots in `mocks/` run a real one).
+- Time and randomness (`vi.useFakeTimers()`).
+- The filesystem, sometimes.
 
 Do not mock:
 
@@ -14,11 +14,11 @@ Do not mock:
 
 ## Designing for mockability
 
-At a boundary, design the interface so it is easy to stand in for.
+At a boundary, design the interface so a test can stand in for it.
 
 **1. Inject the dependency**
 
-Pass the external dependency in rather than constructing it inside.
+Pass the external dependency in through the constructor or a parameter.
 
 ```typescript
 // Easy to substitute
@@ -50,4 +50,4 @@ const rest = {
 };
 ```
 
-The specific approach means each stub returns one known shape, the test setup has no branching, and you can see which calls a test exercises.
+The specific approach means each stub returns one known shape, the test setup doesn't branch, and you can see which calls a test makes.

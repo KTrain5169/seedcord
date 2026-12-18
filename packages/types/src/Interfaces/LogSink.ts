@@ -1,5 +1,5 @@
 import type { ILogger } from './ILogger';
-import type { LiteralUnion } from 'type-fest';
+import type { ExcludeStrict, LiteralUnion, Promisable } from 'type-fest';
 
 /** Severity of a log record, highest to lowest. */
 export type LogLevel = keyof ILogger;
@@ -8,8 +8,8 @@ export type LogLevel = keyof ILogger;
 export type FrameworkChannel =
     | 'default'
     | 'bot'
+    | 'server'
     | 'lifecycle'
-    | 'health'
     | 'interactions'
     | 'events'
     | 'commands'
@@ -37,30 +37,49 @@ export interface LogRecord {
 
 type LogSinkKind = 'console' | 'file' | 'capture';
 
-/** A destination for log records. `kind` controls dispatch routing, `node: true` marks a node-only sink. */
-export interface ILogSink {
-    readonly kind: LogSinkKind;
-    readonly node?: boolean;
-    onLog(record: LogRecord): void;
-    dispose?(): void;
+/** A destination for log records. */
+export interface ILogSink<Kind extends LogSinkKind = LogSinkKind> {
+    /**
+     * A `'console'` sink stops getting records while a capture sink that mutes the console is installed,
+     * like the dev terminal's. `'file'` and `'capture'` sinks keep getting them.
+     */
+    readonly kind: Kind;
+    /** Can be async. seedcord doesn't await it, and an edge bot keeps the request open until it finishes. */
+    onLog(record: LogRecord): unknown;
+    /**
+     * Runs when a later logger config doesn't include this sink. It also runs when a node bot shuts down. Close
+     * a file handle or a connection here. Shutdown waits for a returned promise before the process exits.
+     */
+    dispose?(): Promisable<void>;
 }
 
-interface ChannelOverride {
+interface DefaultSinks {
+    /** `false` turns the console off. A console sink of your own replaces seedcord's. */
+    console?: false | ILogSink<'console'>;
+    /** A node bot writes a log file in development. `false` turns it off. A file sink of your own replaces seedcord's. */
+    file?: false | ILogSink<'file'>;
+}
+
+// with every console sink in `console`, setting it to false turns off all console output
+type ExtraSink = ILogSink<ExcludeStrict<LogSinkKind, 'console'>>;
+
+interface ChannelOverride extends DefaultSinks {
     level?: LogLevel;
-    sinks?: ILogSink[];
+    /** Extra destinations for this channel. It still writes to the top-level ones. */
+    sinks?: ExtraSink[];
 }
 
 /** Global logger configuration. Passing it full-replaces the config layer. */
-export interface LoggerConfig {
+export interface LoggerConfig extends DefaultSinks {
     /** Global floor. Defaults from the environment. */
     level?: LogLevel;
-    /** Config-layer sinks. Defaults to a single console sink. */
-    sinks?: ILogSink[];
-    /** Per-channel level or sink overrides. */
+    /** Extra sinks that get every record next to the console and the log file. Pass a console sink as `console`. */
+    sinks?: ExtraSink[];
+    /** Quiets a noisy channel or sends one channel somewhere extra. A channel's `console` and `file` apply to that channel only. */
     channels?: Partial<Record<LoggerChannelId, ChannelOverride>>;
 }
 
-/** Handle returned by `installSink`. Disposable, so it works with `using`. */
+/** Handle returned by `installSink`. It works with `using` since it's Disposable. */
 export interface LogSinkHandle {
     dispose(): void;
     [Symbol.dispose](): void;

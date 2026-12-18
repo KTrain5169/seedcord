@@ -1,5 +1,49 @@
 # @seedcord/eslint-plugin
 
+## 0.5.3
+
+### 🩹 Patch
+
+- Updated the license year to 2027 and added credits to the README. ([`4a1637a`](https://github.com/seedcord/seedcord/commit/4a1637a132fa7559cb0582437af284e60dfabf7b))
+
+#### 📦 Seedcord packages
+
+- `eslint-plugin-discordjs` 0.2.2 → 0.2.3
+
+## 0.5.2
+
+### 🩹 Patch
+
+- Reworded error messages, CLI output, and TSDoc in plainer English. ([#449](https://github.com/seedcord/seedcord/pull/449))
+
+#### 📦 Seedcord packages
+
+- `eslint-plugin-discordjs` 0.2.2-next.0 → 0.2.2
+
+## 0.5.1
+
+### 🩹 Patch
+
+- Fixed `use-custom-id-codec` flagging the custom id of a text input, like `input.setCustomId('reason')` in a modal. That id only keys the value you read back with `getTextInputValue`. ([`f0177b9`](https://github.com/seedcord/seedcord/commit/f0177b9aa7503cf9aabfb5009d802e83d9ade50a))
+
+#### 📦 Seedcord packages
+
+- `eslint-plugin-discordjs` 0.2.1-next.0 → 0.2.1
+
+## 0.5.0
+
+### 💥 Breaking
+
+- Requires Node 24.22.1+ on 24.x or Node 26.12.1+ for the October 2026 security fixes. ([`cc7930b`](https://github.com/seedcord/seedcord/commit/cc7930b810b17be66cff49c6cd793b199ef752a3))
+
+### 🩹 Patch
+
+- Updated the README. ([`0a2520e`](https://github.com/seedcord/seedcord/commit/0a2520e3ac58ce714dae728c5b9fc6f60d40c7c2))
+
+#### 📦 Seedcord packages
+
+- `eslint-plugin-discordjs` 0.1.8-next.0 → 0.2.0
+
 ## 0.4.3
 
 ### 🩹 Patch

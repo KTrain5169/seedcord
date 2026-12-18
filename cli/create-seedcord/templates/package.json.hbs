@@ -15,11 +15,14 @@
         "start": "node --enable-source-maps dist/index.mjs",
 {{/if}}
         "codegen": "seedcord codegen",
+        "make": "seedcord make",
+        "ask": "seedcord ask",
 {{#if isEdge}}
         "types": "cf workers types",
 {{/if}}
         "commands": "seedcord commands",
         "commands:deploy": "seedcord commands deploy",
+        "emojis": "seedcord emojis",
         "tc": "tsc --noEmit",
         "lint": "eslint \"src/**/*.ts\" --cache",
         "lint:fix": "eslint \"src/**/*.ts\" --fix --cache",

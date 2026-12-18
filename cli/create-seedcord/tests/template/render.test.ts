@@ -1,16 +1,21 @@
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { Template } from '@seedcord/cli-templates';
+import { describe, expect, it } from 'vite-plus/test';
 
+import { PackageManager } from '#cli/PackageManager';
 import { buildContext } from '#template/context';
-import { renderTemplates } from '#template/render';
+import { copyStarters, renderTemplates } from '#template/render';
 import { BOT_TOKEN } from '#tests/token';
 
 import type { ScaffoldAnswers } from '#template/context';
+import type { InputShape } from '@seedcord/cli-templates';
 
 const TEMPLATES = resolve(import.meta.dirname, '../../templates');
-const EXTRAS = { developerUsername: 'dhruv', agent: 'pnpm' } as const;
+const STARTERS = resolve(import.meta.dirname, '../../starters');
+const EXTRAS = { developerUsername: 'dhruv', manager: new PackageManager('pnpm') };
 
 const GATEWAY: ScaffoldAnswers = {
     directory: 'my-bot',
@@ -36,13 +41,13 @@ const HTTP: ScaffoldAnswers = {
 
 const EDGE: ScaffoldAnswers = { ...HTTP, runtime: 'edge' };
 
-async function render(answers: ScaffoldAnswers): Promise<Map<string, string>> {
-    const files = await renderTemplates(TEMPLATES, buildContext(answers, EXTRAS));
+async function render(answers: ScaffoldAnswers, manager = EXTRAS.manager): Promise<Map<string, string>> {
+    const files = await renderTemplates(TEMPLATES, buildContext(answers, { ...EXTRAS, manager }));
     return new Map(files.map((file) => [file.path, file.contents]));
 }
 
-async function renderOne(answers: ScaffoldAnswers, path: string): Promise<string> {
-    const files = await render(answers);
+async function renderOne(answers: ScaffoldAnswers, path: string, manager = EXTRAS.manager): Promise<string> {
+    const files = await render(answers, manager);
     const contents = files.get(path);
     // an empty string would satisfy every not.toContain below
     if (contents === undefined) throw new Error(`${path} was never rendered`);
@@ -57,13 +62,16 @@ async function scriptsOf(answers: ScaffoldAnswers): Promise<Record<string, strin
 
 describe('renderTemplates', () => {
     it('writes a bunfig.toml that runs the cli on Bun for a Bun project', async () => {
-        const files = await renderTemplates(TEMPLATES, buildContext(GATEWAY, { ...EXTRAS, agent: 'bun' }));
+        const files = await renderTemplates(
+            TEMPLATES,
+            buildContext(GATEWAY, { ...EXTRAS, manager: new PackageManager('bun') })
+        );
 
         expect(files.find((file) => file.path === 'bunfig.toml')?.contents).toBe('[run]\nbun = true\n');
     });
 
     it('writes a pnpm-workspace.yaml that ignores unrs-resolver scripts for a pnpm project', async () => {
-        const files = await renderTemplates(TEMPLATES, buildContext(GATEWAY, { ...EXTRAS, agent: 'pnpm' }));
+        const files = await renderTemplates(TEMPLATES, buildContext(GATEWAY, EXTRAS));
 
         expect(files.find((file) => file.path === 'pnpm-workspace.yaml')?.contents).toBe(
             'allowBuilds:\n    unrs-resolver: false\n'
@@ -75,8 +83,11 @@ describe('renderTemplates', () => {
             engines: { node: string; bun: string };
         };
 
-        const engines = async (agent: 'bun' | 'pnpm'): Promise<unknown> => {
-            const files = await renderTemplates(TEMPLATES, buildContext(GATEWAY, { ...EXTRAS, agent }));
+        const engines = async (name: 'bun' | 'pnpm'): Promise<unknown> => {
+            const files = await renderTemplates(
+                TEMPLATES,
+                buildContext(GATEWAY, { ...EXTRAS, manager: new PackageManager(name) })
+            );
             const manifest = files.find((file) => file.path === 'package.json')?.contents ?? '{}';
             return (JSON.parse(manifest) as { engines?: unknown }).engines;
         };
@@ -87,32 +98,46 @@ describe('renderTemplates', () => {
 
     it('runs the cli of an edge bot on Node in a Bun project', async () => {
         const own = createRequire(import.meta.url)('../../package.json') as { engines: { node: string } };
-        const files = await renderTemplates(TEMPLATES, buildContext(EDGE, { ...EXTRAS, agent: 'bun' }));
+        const files = await renderTemplates(
+            TEMPLATES,
+            buildContext(EDGE, { ...EXTRAS, manager: new PackageManager('bun') })
+        );
         const manifest = files.find((file) => file.path === 'package.json')?.contents ?? '{}';
 
         expect(files.find((file) => file.path === 'bunfig.toml')).toBeUndefined();
         expect((JSON.parse(manifest) as { engines?: unknown }).engines).toEqual({ node: own.engines.node });
     });
 
-    it.each(['npm', 'yarn', 'pnpm'] as const)('writes no bunfig.toml for %s projects', async (agent) => {
-        const files = await renderTemplates(TEMPLATES, buildContext(GATEWAY, { ...EXTRAS, agent }));
+    it.each(['npm', 'yarn', 'pnpm'] as const)("doesn't write a bunfig.toml for %s projects", async (name) => {
+        const files = await renderTemplates(
+            TEMPLATES,
+            buildContext(GATEWAY, { ...EXTRAS, manager: new PackageManager(name) })
+        );
 
         expect(files.find((file) => file.path === 'bunfig.toml')).toBeUndefined();
     });
 
-    it.each(['npm', 'yarn', 'bun'] as const)('writes no pnpm-workspace.yaml for %s projects', async (agent) => {
-        const files = await renderTemplates(TEMPLATES, buildContext(GATEWAY, { ...EXTRAS, agent }));
+    it.each(['npm', 'yarn', 'bun'] as const)("doesn't write a pnpm-workspace.yaml for %s projects", async (name) => {
+        const files = await renderTemplates(
+            TEMPLATES,
+            buildContext(GATEWAY, { ...EXTRAS, manager: new PackageManager(name) })
+        );
 
         expect(files.find((file) => file.path === 'pnpm-workspace.yaml')).toBeUndefined();
     });
 
-    it('drops the .hbs extension', async () => {
+    it('removes the .hbs extension', async () => {
         const files = await render(GATEWAY);
 
-        expect([...files.keys()].filter((path) => path.endsWith('.hbs'))).toEqual([]);
+        expect(
+            files
+                .keys()
+                .filter((path) => path.endsWith('.hbs'))
+                .toArray()
+        ).toEqual([]);
     });
 
-    it('restores the leading dot on the three files npm would drop', async () => {
+    it('restores the leading dot on the files npm would remove', async () => {
         const files = await render(GATEWAY);
 
         expect(files.has('.env')).toBe(true);
@@ -139,9 +164,48 @@ describe('renderTemplates', () => {
     it('gives http every file except the events one', async () => {
         const gateway = await render(GATEWAY);
         const http = await render(HTTP);
-        const onlyOnGateway = [...gateway.keys()].filter((path) => !http.has(path));
+        const onlyOnGateway = gateway
+            .keys()
+            .filter((path) => !http.has(path))
+            .toArray();
 
         expect(onlyOnGateway).toEqual(['src/events/Ready.ts']);
+    });
+});
+
+type Answers = Parameters<ReturnType<Template['output']>['render']>[0];
+
+function sampleOf(shape: InputShape): Answers[string] {
+    if (shape.kind === 'text') return 'Sample';
+    if (shape.kind === 'bool') return true;
+    if (shape.kind === 'list') return [sampleOf(shape.item)];
+    return Object.fromEntries(Object.entries(shape.fields).map(([key, field]) => [key, sampleOf(field)]));
+}
+
+describe('the starters', () => {
+    it('go into templates/ unrendered, with the gateway starters on gateway only', async () => {
+        const gateway = await copyStarters(STARTERS, buildContext(GATEWAY, EXTRAS));
+        const http = await copyStarters(STARTERS, buildContext(HTTP, EXTRAS));
+        const sourceOf = (group: string, path: string): Promise<string> =>
+            readFile(join(STARTERS, group, path.replace(/^templates\//, '')), 'utf8');
+        const event = 'templates/Event/events/{{pascal name}}.ts.hbs';
+
+        for (const file of http) expect(file.contents).toBe(await sourceOf('shared', file.path));
+        expect(gateway).toEqual([...http, { path: event, contents: await sourceOf('gateway', event) }]);
+    });
+
+    it('each render with seedcord make from the answers it asks for', async () => {
+        const project = { root: '/bot/src', transport: '@seedcord/gateway', runtime: 'server', helpers: {} } as const;
+        const groups = await Promise.all(
+            ['shared', 'gateway'].map((group) => Template.readAll(join(STARTERS, group), ''))
+        );
+
+        for (const template of groups.flat()) {
+            const output = template.output('roll dice', project);
+            const answers = sampleOf({ kind: 'object', fields: output.inputs() }) as Answers;
+
+            expect(() => output.render(answers), template.name).not.toThrow();
+        }
     });
 });
 
@@ -159,7 +223,7 @@ describe('the agent instructions', () => {
         expect(agents).toContain('https://seedcord.org/guide/commands/options.md');
     });
 
-    it('names the transport this project picked', async () => {
+    it('writes the transport this project picked', async () => {
         expect(await renderOne(GATEWAY, 'AGENTS.md')).toContain('`@seedcord/gateway`');
         expect(await renderOne(HTTP, 'AGENTS.md')).toContain('`@seedcord/http`');
     });
@@ -171,6 +235,12 @@ describe('the agent instructions', () => {
 
     it('spells the commands with the package manager the scaffold picked', async () => {
         expect(await renderOne(GATEWAY, 'AGENTS.md')).toContain('pnpm run codegen');
+    });
+
+    it('passes --full through the npm script to seedcord ask', async () => {
+        const npm = await renderOne(GATEWAY, 'AGENTS.md', new PackageManager('npm'));
+
+        expect(npm).toContain('`npm run ask -- --full "<what you need>"`');
     });
 
     // a symlink here breaks on a windows checkout
@@ -228,7 +298,7 @@ describe('the rendered gateway config', () => {
 });
 
 describe('the rendered http config', () => {
-    it('imports the http package and declares no intents', async () => {
+    it('imports the http package and omits intents', async () => {
         const bot = await renderOne(HTTP, 'src/bot.ts');
 
         expect(bot).toContain("from '@seedcord/http'");
@@ -257,13 +327,13 @@ describe('the rendered edge project', () => {
         expect(files.has('src/index.ts')).toBe(false);
     });
 
-    it('writes no cloudflare.config.ts for a server bot', async () => {
+    it("doesn't write cloudflare.config.ts for a server bot", async () => {
         const files = await render(HTTP);
 
         expect(files.has('cloudflare.config.ts')).toBe(false);
     });
 
-    it('writes build.start for a node bot and leaves it out on edge', async () => {
+    it("writes build.start for a node bot and doesn't write it on edge", async () => {
         expect(await renderOne(EDGE, 'seedcord.config.ts')).not.toContain('start:');
         expect(await renderOne(HTTP, 'seedcord.config.ts')).toContain("build: { start: './index.ts' }");
     });
@@ -306,14 +376,17 @@ describe('the rendered scripts', () => {
         ['gateway', GATEWAY],
         ['http', HTTP],
         ['edge', EDGE]
-    ])('give the %s bot commands scripts and a check that runs only scripts it has', async (_kind, answers) => {
-        const scripts = await scriptsOf(answers);
-        const checked = (scripts.check ?? '').split('&&').map((step) => step.trim().replace(/^pnpm run /, ''));
+    ])(
+        'give the %s bot commands and emojis scripts and a check that runs only scripts it has',
+        async (_kind, answers) => {
+            const scripts = await scriptsOf(answers);
+            const checked = (scripts.check ?? '').split('&&').map((step) => step.trim().replace(/^pnpm run /, ''));
 
-        expect(Object.keys(scripts)).toEqual(expect.arrayContaining(['commands', 'commands:deploy']));
-        expect(checked.length).toBeGreaterThan(1);
-        for (const name of checked) expect(scripts[name], name).toBeDefined();
-    });
+            expect(Object.keys(scripts)).toEqual(expect.arrayContaining(['commands', 'commands:deploy', 'emojis']));
+            expect(checked.length).toBeGreaterThan(1);
+            for (const name of checked) expect(scripts[name], name).toBeDefined();
+        }
+    );
 });
 
 describe('escaping', () => {

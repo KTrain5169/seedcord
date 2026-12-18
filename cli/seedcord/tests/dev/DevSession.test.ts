@@ -2,48 +2,39 @@ import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { StateFolder } from '@seedcord/cli-prompts';
 import { SeedcordErrorCode, isSeedcordError } from '@seedcord/errors';
 import { toPosixPath } from '@seedcord/utils/internal';
-import { assert, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { ApplicationWebhookEventType } from 'discord-api-types/v10';
+import { assert, beforeEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 
 import { DevSession } from '#commands/dev/DevSession';
 import { ServerDevRuntime } from '#commands/dev/runtime/ServerDevRuntime';
 import { ProjectFiles } from '#core/project/ProjectFiles';
 import { realPath } from '#core/project/realPath';
 import { DevLock } from '#core/state/DevLock';
-import { StateFolder } from '#core/state/StateFolder';
 import { bindEnv } from '#tests/bindEnv';
 import { APP_ID, FAKE_TOKEN } from '#tests/commands/build/smoke';
+import { linkPackages } from '#tests/edgeFolder';
 import { lockDir, type LockDir } from '#tests/lockDir';
+import { resolvedConfigOf } from '#tests/resolvedConfigOf';
 import { silentLogger } from '#tests/silentLogger';
-import { vitePluginsOf } from '#tests/vitePluginsOf';
 import { DevStore } from '#ui/stores/DevStore';
 
 import { devConfigFor } from './devConfigFor';
 import { fakeBot, fakeRuntime } from './fakes';
 
 import type { DevSessionDeps } from '#commands/dev/DevSession';
-import type { DevRuntime } from '#commands/dev/runtime/DevRuntime';
-import type { ResolvedSeedcordConfig } from '#core/config/schema';
+import type { DevRuntime, DevRuntimeConfig } from '#commands/dev/runtime/DevRuntime';
+import type { ResolvedSeedcordConfig, ResolvedServerTarget } from '#core/config/schema';
 
 function config(): ResolvedSeedcordConfig {
-    return {
+    const manifest = realPath(join(process.cwd(), 'package.json'));
+    return resolvedConfigOf(process.cwd(), {
         root: realPath(process.cwd()),
-        configFile: realPath(join(process.cwd(), 'seedcord.config.ts')),
-        target: {
-            kind: 'server',
-            start: realPath(join(process.cwd(), 'package.json')),
-            outDir: realPath(join(process.cwd(), 'dist'))
-        },
-        instance: realPath(join(process.cwd(), 'package.json')),
-        tunnel: { mode: 'quick' },
-        typecheck: { enabled: false },
-        idleAnimation: true,
-        build: {},
-        files: [],
-        viteMode: 'development',
-        vitePlugins: vitePluginsOf()
-    };
+        instance: manifest,
+        target: { kind: 'server', start: manifest, outDir: realPath(join(process.cwd(), 'dist')), preload: [] }
+    });
 }
 
 // the two arguments a DevSession takes from a loaded config
@@ -51,23 +42,24 @@ function withFiles(loaded: ResolvedSeedcordConfig): [ResolvedSeedcordConfig, Pro
     return [loaded, new ProjectFiles(loaded)];
 }
 
-const UNCHANGED = { outputPath: 'seedcord-gen.d.ts', changed: false };
+const UNCHANGED = { outputPath: 'seedcord-gen.ts', changed: false };
 
 function sessionDeps(
     store = new DevStore(),
-    onListening: DevSessionDeps['onListening'] = () => undefined
+    onDiscordEndpoints: DevSessionDeps['onDiscordEndpoints'] = () => undefined
 ): DevSessionDeps {
     return {
         store,
-        onListening,
+        onDiscordEndpoints,
         codegen: { writeFrom: () => Promise.resolve(UNCHANGED) },
         codegenLogger: silentLogger,
-        state: new StateFolder(process.cwd(), silentLogger),
-        lock: new DevLock(locks.path, silentLogger)
+        state: StateFolder.inProject(process.cwd(), silentLogger),
+        lock: new DevLock(locks.path, silentLogger),
+        watchedSince: Date.now()
     };
 }
 
-// start() spawns tsc --watch before it reaches the throw, so every case has to stop the session
+// every case has to stop the session because start() spawns tsc --watch before it reaches the throw
 async function settle(session: DevSession, run: Promise<unknown>): Promise<unknown> {
     const outcome = await run.then(
         () => null,
@@ -140,25 +132,32 @@ describe('DevSession', () => {
         expect(start).not.toHaveBeenCalled();
     });
 
-    it('hands the port the bot listens on to the store and to onListening with the bot it loaded', async () => {
+    it('passes the loaded bot to the tunnel with the endpoints it reports', async () => {
         const store = new DevStore();
         const bot = fakeBot();
-        const onListening = vi.fn();
+        const onDiscordEndpoints = vi.fn();
+        const endpoints = {
+            port: 4321,
+            interactions: false,
+            webhookTypes: [ApplicationWebhookEventType.ApplicationAuthorized]
+        };
         const session = new DevSession(
             ...withFiles(config()),
-            fakeRuntime({ default: bot }, { type: 'server-listening', port: 4321 }),
-            sessionDeps(store, onListening)
+            fakeRuntime({ default: bot }, { type: 'discord-endpoints', endpoints }),
+            sessionDeps(store, onDiscordEndpoints)
         );
 
         const running = session.start();
-        await vi.waitFor(() => expect(onListening).toHaveBeenCalledExactlyOnceWith(4321, bot));
+        await vi.waitFor(() =>
+            expect(onDiscordEndpoints).toHaveBeenCalledExactlyOnceWith({ instance: bot, endpoints })
+        );
         expect(store.getState().port).toBe(4321);
 
         await session.stop();
         await running;
     });
 
-    it('rejects a default export that carries no seedcord brand', async () => {
+    it('rejects a default export without a seedcord brand', async () => {
         const session = new DevSession(
             ...withFiles(config()),
             fakeRuntime({ default: { start: vi.fn() } }),
@@ -203,6 +202,25 @@ describe('DevSession', () => {
         await running;
 
         expect(writeFrom).toHaveBeenCalledOnce();
+    });
+
+    it('runs one more type write for any number of requests during a write', async () => {
+        const { promise: firstWrite, resolve: finishFirstWrite } = Promise.withResolvers<typeof UNCHANGED>();
+        const writeFrom = vi.fn().mockReturnValueOnce(firstWrite).mockResolvedValue(UNCHANGED);
+        const session = new DevSession(...withFiles(config()), fakeRuntime({ default: fakeBot() }), {
+            ...sessionDeps(),
+            codegen: { writeFrom }
+        });
+
+        const running = session.start();
+        await vi.waitFor(() => expect(writeFrom).toHaveBeenCalledOnce());
+        for (let press = 0; press < 5; press++) session.writeTypes();
+        finishFirstWrite(UNCHANGED);
+        await vi.waitFor(() => expect(writeFrom).toHaveBeenCalledTimes(2));
+
+        await session.stop();
+        await running;
+        expect(writeFrom).toHaveBeenCalledTimes(2);
     });
 
     it('stops the runtime even when the type write never finishes', async () => {
@@ -269,8 +287,9 @@ describe('DevSession', () => {
 });
 
 describe('DevSession on a real runtime', () => {
-    async function project(entry: string): Promise<ResolvedSeedcordConfig> {
+    async function project(entry: string): Promise<DevRuntimeConfig<ResolvedServerTarget>> {
         const temp = await mkdtempDisposable(join(tmpdir(), 'dev-session-'));
+        await linkPackages(temp.path, ['envapt']);
         onTestFinished(() => temp.remove());
         await mkdir(join(temp.path, 'src'));
         await writeFile(join(temp.path, 'package.json'), JSON.stringify({ name: 'dev-fixture', type: 'module' }));
@@ -279,8 +298,8 @@ describe('DevSession on a real runtime', () => {
     }
 
     it('ends quietly without loading the entry when it stops while the runtime starts', async () => {
-        const entry = 'Reflect.set(globalThis, "entryImported", true);\nexport default {};\n';
-        const session = new DevSession(...withFiles(await project(entry)), new ServerDevRuntime(), sessionDeps());
+        const config = await project('Reflect.set(globalThis, "entryImported", true);\nexport default {};\n');
+        const session = new DevSession(...withFiles(config), new ServerDevRuntime(config), sessionDeps());
         onTestFinished(() => {
             Reflect.deleteProperty(globalThis, 'entryImported');
         });
@@ -296,7 +315,8 @@ describe('DevSession on a real runtime', () => {
         // the entry marks that it started loading, then never finishes
         const entry =
             'Reflect.set(globalThis, "entryLoading", true);\nawait new Promise(() => {});\nexport default {};\n';
-        const session = new DevSession(...withFiles(await project(entry)), new ServerDevRuntime(), sessionDeps());
+        const config = await project(entry);
+        const session = new DevSession(...withFiles(config), new ServerDevRuntime(config), sessionDeps());
         onTestFinished(() => {
             Reflect.deleteProperty(globalThis, 'entryLoading');
         });
@@ -312,13 +332,14 @@ describe('DevSession on a real runtime', () => {
 describe('DevSession with a broken entry', () => {
     it('puts the entry path once in front of the parse error', async () => {
         const temp = await mkdtempDisposable(join(tmpdir(), 'dev-session-'));
+        await linkPackages(temp.path, ['envapt']);
         onTestFinished(() => temp.remove());
         const entry = join(realPath(temp.path), 'src', 'index.ts');
         await mkdir(join(temp.path, 'src'));
         await writeFile(join(temp.path, 'package.json'), JSON.stringify({ name: 'dev-fixture', type: 'module' }));
         await writeFile(entry, 'export const = ;\n');
         const brokenConfig = { ...devConfigFor(temp.path, 'index.ts'), typecheck: { enabled: false } } as const;
-        const session = new DevSession(...withFiles(brokenConfig), new ServerDevRuntime(), sessionDeps());
+        const session = new DevSession(...withFiles(brokenConfig), new ServerDevRuntime(brokenConfig), sessionDeps());
         onTestFinished(() => session.stop());
 
         const error: unknown = await session.start().catch((caught: unknown) => caught);

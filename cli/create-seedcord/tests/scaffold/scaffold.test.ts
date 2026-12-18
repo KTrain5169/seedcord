@@ -2,8 +2,10 @@ import { mkdir, mkdtempDisposable, readdir, readFile, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { satisfies } from 'verkit';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 
+import { PackageManager } from '#cli/PackageManager';
 import { scaffold } from '#scaffold/scaffold';
 import { BOT_TOKEN } from '#tests/token';
 
@@ -17,10 +19,15 @@ async function scaffolded(...args: Parameters<typeof scaffold>): Promise<Extract
     return result;
 }
 
+afterEach(() => {
+    vi.unstubAllEnvs();
+});
+
 const TEMPLATES = resolve(import.meta.dirname, '../../templates');
+const STARTERS = resolve(import.meta.dirname, '../../starters');
 
 const BUILT_IN = new Set(['node']);
-// the binary a script calls, against the package that ships it
+// the binary that a script calls, against the package that ships it
 const PACKAGE_OF: Record<string, string> = {
     eslint: 'eslint',
     prettier: 'prettier',
@@ -53,25 +60,26 @@ const HTTP: ScaffoldAnswers = {
 
 const EDGE: ScaffoldAnswers = { ...HTTP, runtime: 'edge' };
 
-const SEEDCORD_CLI = resolve(import.meta.dirname, '../../../seedcord');
+const REPO_ROOT = resolve(import.meta.dirname, '../../../..');
 
-async function seedcordTestedVersion(name: string): Promise<string> {
-    const manifest = await readFile(join(SEEDCORD_CLI, 'node_modules', name, 'package.json'), 'utf8');
-    // justified: a package manifest carries its version
-    return (JSON.parse(manifest) as { version: string }).version;
-}
+// pnpm swaps a catalog: range for the real one only when it publishes
+async function peerRange(owner: string, name: string): Promise<string> {
+    const manifest = await readFile(join(REPO_ROOT, owner, 'package.json'), 'utf8');
+    // justified: every owner in the table declares peerDependencies
+    const range = (JSON.parse(manifest) as { peerDependencies: Record<string, string> }).peerDependencies[name];
+    if (range === undefined) throw new Error(`${owner} doesn't take ${name} as a peer`);
+    if (!range.startsWith('catalog:')) return range;
 
-// pnpm swaps catalog:peer for the real range only when it publishes
-async function seedcordPeerRange(name: string): Promise<string> {
-    const workspace = await readFile(join(SEEDCORD_CLI, '../../pnpm-workspace.yaml'), 'utf8');
+    const catalogName = range.slice('catalog:'.length);
+    const workspace = await readFile(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8');
     const lines = workspace.split('\n');
-    const catalog = lines.slice(lines.indexOf('  peer:') + 1);
+    const catalog = lines.slice(lines.indexOf(`  ${catalogName}:`) + 1);
     const entries = catalog.slice(
         0,
         catalog.findIndex((line) => !line.startsWith('    '))
     );
     const entry = entries.find((line) => line.trim().replaceAll("'", '').startsWith(`${name}: `));
-    if (entry === undefined) throw new Error(`${name} is missing from the peer catalog`);
+    if (entry === undefined) throw new Error(`${name} is missing from the ${catalogName} catalog`);
     return entry.split(': ')[1] ?? '';
 }
 
@@ -142,8 +150,9 @@ function baseInput(target: string, steps: StepUi = stepRecorder().steps): Parame
     return {
         target,
         templatesRoot: TEMPLATES,
+        startersRoot: STARTERS,
         answers: GATEWAY,
-        agent: 'pnpm',
+        manager: new PackageManager('pnpm'),
         steps
     };
 }
@@ -193,7 +202,6 @@ describe('scaffold', () => {
 
         const { runtime, dev } = installs(calls);
         expect(runtime).toContain('@seedcord/gateway');
-        expect(runtime).toContain('discord.js');
         expect(dev).toContain('@types/node');
     });
 
@@ -227,7 +235,7 @@ describe('scaffold', () => {
 
         for (const command of commands) {
             const binary = command.trim().split(' ')[0] ?? '';
-            if (BUILT_IN.has(binary) || binary === input.agent) continue;
+            if (BUILT_IN.has(binary) || binary === input.manager.name) continue;
 
             const pkg = PACKAGE_OF[binary];
             expect(pkg, `${binary} maps to no package`).toBeDefined();
@@ -235,26 +243,24 @@ describe('scaffold', () => {
         }
     });
 
-    it.each(['cf', '@cloudflare/vite-plugin'])(
-        'installs the %s version that seedcord tests its edge build on',
-        async (name) => {
-            const target = await scratchTarget();
-            const { runner, calls } = recorder();
-
-            await scaffold({ ...baseInput(target), answers: EDGE }, runner);
-
-            const pinned = installs(calls).dev.find((arg) => arg.startsWith(`${name}@`));
-            expect(pinned).toBe(`${name}@${await seedcordTestedVersion(name)}`);
-        }
-    );
-
-    it.each([GATEWAY, HTTP, EDGE])('installs vite at the range seedcord takes as a peer', async (answers) => {
+    it.each([
+        ['discord.js', 'packages/gateway', GATEWAY],
+        ['@discordjs/builders', 'cli/seedcord', GATEWAY],
+        ['envapt', 'cli/seedcord', HTTP],
+        ['vite', 'cli/seedcord', HTTP],
+        ['@cloudflare/vite-plugin', 'cli/seedcord', EDGE],
+        ['eslint', 'tooling/eslint-config', HTTP]
+    ] as const)('installs %s at a major that the peer range in %s allows', async (name, owner, answers) => {
         const target = await scratchTarget();
         const { runner, calls } = recorder();
 
         await scaffold({ ...baseInput(target), answers }, runner);
 
-        expect(installs(calls).dev).toContain(`vite@${await seedcordPeerRange('vite')}`);
+        const { runtime, dev } = installs(calls);
+        const spec = [...runtime, ...dev].find((arg) => arg.startsWith(`${name}@`)) ?? '';
+        const major = spec.slice(name.length + 1);
+        // the newest release of that major is what a bare major spec installs
+        expect(satisfies(`${major}.${Number.MAX_SAFE_INTEGER}.0`, await peerRange(owner, name)), spec).toBe(true);
     });
 
     it('pins typescript to the last major typescript-eslint supports', async () => {
@@ -275,15 +281,55 @@ describe('scaffold', () => {
         const { runtime } = installs(calls);
         expect(runtime).toContain('@seedcord/http');
         expect(runtime).not.toContain('discord.js');
+        expect(runtime).toContain('discord-api-types');
     });
 
-    it('skips install, format, and codegen when install is off', async () => {
+    it.each(['0.6.0-next.0', '1.0.0-rc.0'])('installs the next releases when the scaffolder is %s', async (version) => {
+        // version.ts reads the version once when it loads
+        vi.stubEnv('PACKAGE_VERSION', version);
+        vi.resetModules();
+        const { scaffold: prereleaseScaffold } = await import('#scaffold/scaffold');
         const target = await scratchTarget();
         const { runner, calls } = recorder();
 
-        await scaffold({ ...baseInput(target), answers: { ...GATEWAY, install: false } }, runner);
+        await prereleaseScaffold({ ...baseInput(target), answers: EDGE }, runner);
 
-        expect(calls.map((call) => call.command)).toEqual(['git', 'git', 'git']);
+        const { runtime, dev } = installs(calls);
+        expect(dev).toContain('seedcord@next');
+        expect(runtime).toContain('@seedcord/http@next');
+        expect(dev).toContain('@seedcord/eslint-config');
+    });
+
+    it('writes only the lockfile when install is off, and leaves the install for the user', async () => {
+        const target = await scratchTarget();
+        const { runner, calls } = recorder();
+        const { steps, seen } = stepRecorder();
+
+        const result = await scaffolded(
+            { ...baseInput(target, steps), answers: { ...GATEWAY, install: false } },
+            runner
+        );
+
+        const adds = calls.filter(({ command }) => command !== 'git');
+        expect(adds).toHaveLength(2);
+        for (const add of adds) expect(add.args).toContain('--lockfile-only');
+        expect(seen).toEqual(expect.arrayContaining(['done: deps', 'skipped: format', 'skipped: types']));
+        expect(result.pending).toEqual([{ command: 'pnpm', args: ['i'] }]);
+        expect(result.failed).toBe(false);
+    });
+
+    it('leaves the plain adds for the user when the lockfile-only add fails', async () => {
+        const target = await scratchTarget();
+        const { runner } = recorder('--lockfile-only');
+
+        const result = await scaffolded({ ...baseInput(target), answers: { ...GATEWAY, install: false } }, runner);
+
+        expect(result.pending).toHaveLength(2);
+        for (const add of result.pending) {
+            expect(add.args[0]).toBe('add');
+            expect(add.args).not.toContain('--lockfile-only');
+        }
+        expect(result.failed).toBe(true);
     });
 
     it('reports every step in order', async () => {
@@ -296,8 +342,8 @@ describe('scaffold', () => {
         expect(seen).toEqual([
             'files',
             'done: files',
-            'install',
-            'done: install',
+            'deps',
+            'done: deps',
             'format',
             'done: format',
             'types',
@@ -319,38 +365,32 @@ describe('scaffold', () => {
         await expect(readdir(target)).resolves.toContain('package.json');
     });
 
-    it('keeps going to git and the summary when the install fails', async () => {
+    it('skips format and codegen, then continues to git and the summary when the install fails', async () => {
         const target = await scratchTarget();
         const { runner, calls } = recorder('-D');
         const { steps, seen } = stepRecorder();
 
         const result = await scaffolded(baseInput(target, steps), runner);
 
-        expect(result.installed).toBe(false);
+        expect(result.pending.map((add) => add.args[0])).toEqual(['add', 'add']);
         expect(result.failed).toBe(true);
-        expect(seen).toContain('failed: install');
+        expect(result.failures).toEqual([new Error('-D blew up')]);
+        expect(seen).toContain('failed: deps');
         expect(result.notices.join('\n')).not.toContain('-D blew up');
         expect(calls.map((call) => call.command)).toContain('git');
-    });
-
-    it('leaves format and codegen alone when the install fails', async () => {
-        const target = await scratchTarget();
-        const { runner, calls } = recorder('-D');
-
-        await scaffold(baseInput(target), runner);
 
         const spoken = calls.map((call) => call.args.join(' '));
         expect(spoken.some((args) => args.includes('prettier --write'))).toBe(false);
         expect(spoken.some((args) => args.includes('codegen'))).toBe(false);
     });
 
-    it('carries on through format and codegen when the install only reports a skipped build', async () => {
+    it('continues through format and codegen when the install only reports a skipped build', async () => {
         const target = await scratchTarget();
         const { runner, calls } = recorder(undefined, '-D');
 
         const result = await scaffolded(baseInput(target), runner);
 
-        expect(result.installed).toBe(true);
+        expect(result.pending).toEqual([]);
         expect(result.failed).toBe(false);
         expect(result.notices.join('\n')).toContain('skipped a build script');
 
@@ -359,7 +399,7 @@ describe('scaffold', () => {
         expect(spoken.some((args) => args.includes('codegen'))).toBe(true);
     });
 
-    it('keeps going past a failed format', async () => {
+    it('continues past a failed format', async () => {
         const target = await scratchTarget();
         // the dev install lists prettier too
         const { runner, calls } = recorder('prettier --write');
@@ -367,41 +407,21 @@ describe('scaffold', () => {
 
         const result = await scaffolded(baseInput(target, steps), runner);
 
-        expect(result.installed).toBe(true);
+        expect(result.pending).toEqual([]);
         expect(result.failed).toBe(true);
         expect(seen).toContain('failed: format');
         expect(result.notices.join('\n')).not.toContain('prettier --write blew up');
         expect(calls.map((call) => call.args.join(' ')).some((args) => args.includes('codegen'))).toBe(true);
     });
 
-    it('marks the three install steps skipped rather than dropping them', async () => {
+    it('skips git when git is off', async () => {
         const target = await scratchTarget();
-        const { runner } = recorder();
-        const { steps, seen } = stepRecorder();
-
-        await scaffold({ ...baseInput(target, steps), answers: { ...GATEWAY, install: false } }, runner);
-
-        expect(seen).toContain('skipped: install');
-        expect(seen).toContain('skipped: format');
-        expect(seen).toContain('skipped: types');
-    });
-
-    it('marks git skipped when git is off', async () => {
-        const target = await scratchTarget();
-        const { runner } = recorder();
+        const { runner, calls } = recorder();
         const { steps, seen } = stepRecorder();
 
         await scaffold({ ...baseInput(target, steps), answers: { ...GATEWAY, git: false } }, runner);
 
         expect(seen).toContain('skipped: git');
-    });
-
-    it('skips git when git is off', async () => {
-        const target = await scratchTarget();
-        const { runner, calls } = recorder();
-
-        await scaffold({ ...baseInput(target), answers: { ...GATEWAY, git: false } }, runner);
-
         expect(calls.every((call) => call.command !== 'git')).toBe(true);
     });
 
@@ -432,7 +452,7 @@ describe('scaffold cleanup', () => {
 
         const result = await scaffolded(baseInput(target), runner);
 
-        expect(result.installed).toBe(false);
+        expect(result.failed).toBe(true);
         await expect(readdir(target)).resolves.toContain('package.json');
     });
 
@@ -443,11 +463,11 @@ describe('scaffold cleanup', () => {
 
         const result = await scaffolded(baseInput(target), runner);
 
-        expect(result.installed).toBe(false);
+        expect(result.failed).toBe(true);
         await expect(readdir(target)).resolves.toContain('package.json');
     });
 
-    it('removes the directory it created and reports nothing created when writing fails', async () => {
+    it('removes the directory it created and reports created false when writing fails', async () => {
         const target = await scratchTarget();
         const { runner } = recorder();
         const { steps, seen } = stepRecorder();
@@ -457,19 +477,19 @@ describe('scaffold cleanup', () => {
             runner
         );
 
-        expect(result).toEqual({ created: false });
+        expect(result).toMatchObject({ created: false, failures: [expect.any(Error)] });
         expect(seen).toContain('failed: files');
         await expect(readdir(target)).rejects.toThrow();
     });
 
-    it('leaves a pre-existing empty directory standing when writing fails', async () => {
+    it("doesn't remove a pre-existing empty directory when writing fails", async () => {
         const target = await scratchTarget();
         await mkdir(target, { recursive: true });
         const { runner } = recorder();
 
         await expect(
             scaffold({ ...baseInput(target), templatesRoot: join(target, 'missing-templates') }, runner)
-        ).resolves.toEqual({ created: false });
+        ).resolves.toMatchObject({ created: false });
         // claimTarget only accepts an empty target
         await expect(readdir(target)).resolves.toEqual([]);
     });

@@ -1,5 +1,5 @@
 import { LoggerChannelRegistry } from '@seedcord/logger';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import { DispatchContext } from '#src/dispatch/DispatchContext';
 import { BaseHandler } from '#src/handlers/BaseHandler';
@@ -22,12 +22,12 @@ let sink: FakeSink;
 beforeEach(() => {
     registry.reset();
     sink = new FakeSink();
-    registry.configure({ level: 'trace', sinks: [sink] });
+    registry.configure({ level: 'trace', console: sink });
 });
 
 // justified: the bases reach nothing on core in these probes
 const core = {} as CoreBase;
-const dispatch = new DispatchContext('probe:channels');
+const dispatch = new DispatchContext('slash', 'channels');
 
 class Eventish extends BaseHandler<string, CoreBase> {
     constructor(event: string) {
@@ -81,7 +81,7 @@ describe('handler log channels', () => {
         expect(sink.records[0]?.label).toBe('Eventish');
     });
 
-    it('falls back to the default channel when a base declares none', async () => {
+    it("falls back to the default channel when a base doesn't declare one", async () => {
         await new Unchanneled('u').execute();
 
         expect(sink.records[0]?.channel).toBe('default');
@@ -90,8 +90,8 @@ describe('handler log channels', () => {
 
 describe('subscriber log channel', () => {
     it('emits on the subscribers channel', async () => {
-        // justified: execute reaches nothing on the payload or core
-        await new Reporter({} as ConstructorParameters<typeof Reporter>[0], core).execute();
+        // justified: execute doesn't reach into the payload or core
+        await new Reporter({} as ConstructorParameters<typeof Reporter>[0], core, 'unknownException').execute();
 
         expect(sink.records[0]?.channel).toBe('subscribers');
         expect(sink.records[0]?.label).toBe('Reporter');

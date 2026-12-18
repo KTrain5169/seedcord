@@ -1,5 +1,5 @@
 import { loader } from 'fumadocs-core/source';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { llmsIndex, pageLinks, twinLinks } from '#lib/agents';
 
@@ -33,13 +33,13 @@ describe('the links an agent follows out of llms.txt', () => {
         );
     });
 
-    it('names the root page index', () => {
+    it('builds the root page index path', () => {
         expect(twinLinks('- [Introduction](/): What it does.')).toBe(
             '- [Introduction](https://seedcord.org/guide/index.md): What it does.'
         );
     });
 
-    it('leaves a folder row alone, since it links nowhere', () => {
+    it("doesn't rewrite a folder row since it links nowhere", () => {
         expect(twinLinks('- **Commands**')).toBe('- **Commands**');
     });
 

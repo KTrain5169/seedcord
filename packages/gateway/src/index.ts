@@ -18,9 +18,6 @@ export type { ConfirmOptions, DefaultConfirmOptions } from '#bot/confirm';
 export type * from '#interfaces/index';
 
 export * from '#handlers/index';
-// deleting these gives TS2308 because @seedcord/core exports the same two names
-export { BaseHandler } from '#handlers/BaseHandler';
-export { RepliableHandler } from '#handlers/RepliableHandler';
 
 export { ReplySender } from '#bot/ReplySender';
 export type { SentMessage } from '#bot/ReplySender';
@@ -38,12 +35,25 @@ export type { GatewayPluginOptions, PluginLifecycleSpec, PluginOptions } from '.
 export * from './Seedcord';
 
 export * from '@seedcord/core';
-export { HmrModuleHandler } from '@seedcord/core/hmr';
+export {
+    FolderExports,
+    type AttachedPlugin,
+    type DispatchEvent,
+    type Generated,
+    type KvEvent,
+    type PluginTypes,
+    type RequestEvent,
+    type RequestResponse,
+    type RestEvent,
+    type RestResponse,
+    type WorkAttributes,
+    type WorkEvent
+} from '@seedcord/core/plugin';
+export type { EventMiddlewareOptions, EventSpec, RegisterEventOptions } from '@seedcord/core/handlers';
 export * from '@seedcord/errors';
 export * from '@seedcord/event-emitter';
 export * from '@seedcord/logger';
 export { WinstonConsoleSink, WinstonFileSink } from '@seedcord/logger/node';
-export * from '@seedcord/rate-limiter';
 export type * from '@seedcord/types';
 export * from '@seedcord/utils';
 

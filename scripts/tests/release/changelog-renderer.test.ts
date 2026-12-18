@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { ChangelogRenderer } from '#src/release/ChangelogRenderer';
 
@@ -34,7 +34,7 @@ describe('ChangelogRenderer release line', () => {
         );
     });
 
-    it('links the commit when its subject names no pull request', async () => {
+    it('links the commit when its subject lacks a pull request number', async () => {
         const line = await renderer.releaseLine({
             summary: 'The transport packages now export `prefixOf`.',
             commit: '0988f67'
@@ -67,7 +67,7 @@ describe('ChangelogRenderer contributor credit', () => {
         maintainers: ['materwelonDhruv']
     });
 
-    it('names one contributor', async () => {
+    it('credits one contributor', async () => {
         const line = await crediting.releaseLine({ summary: 'A thing changed.', commit: 'aaa1111' });
 
         expect(line).toBe(
@@ -97,16 +97,16 @@ describe('ChangelogRenderer contributor credit', () => {
         expect(line).toBe('- A thing changed. ([#311](https://github.com/seedcord/seedcord/pull/311))');
     });
 
-    it('drops the thanks when the contributor lookup fails', async () => {
+    it('rejects when the contributor lookup fails', async () => {
         const failing = new ChangelogRenderer({
             repo: 'seedcord/seedcord',
             subjectOf: (sha) => Promise.resolve(SUBJECTS.get(sha)),
             contributorsOf: () => Promise.reject(new Error('rate limited'))
         });
 
-        const line = await failing.releaseLine({ summary: 'A thing changed.', commit: 'aaa1111' });
-
-        expect(line).toBe('- A thing changed. ([#312](https://github.com/seedcord/seedcord/pull/312))');
+        await expect(failing.releaseLine({ summary: 'A thing changed.', commit: 'aaa1111' })).rejects.toThrow(
+            'rate limited'
+        );
     });
 
     it('looks up the contributors of a pull request once for every package it bumps', async () => {
@@ -137,7 +137,7 @@ describe('ChangelogRenderer dependency block', () => {
         expect(block).toBe('- `@seedcord/types` 0.12.0 → 0.13.0\n- `@seedcord/errors` 0.7.0 → 0.8.0');
     });
 
-    it('writes nothing when no dependency moved', () => {
+    it('skips the dependency line when the dependencies are unchanged', () => {
         expect(renderer.dependencyLine([])).toBe('');
     });
 });

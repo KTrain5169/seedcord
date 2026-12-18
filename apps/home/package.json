@@ -1,29 +1,31 @@
 {
     "name": "@seedcord/home",
-    "version": "0.0.2",
-    "type": "module",
-    "engines": {
-        "node": ">=24.11"
-    },
+    "version": "0.0.6-rc.0",
     "private": true,
+    "type": "module",
     "scripts": {
         "dev": "next dev",
         "build": "next build",
-        "start": "pnpm dlx serve dist",
+        "start": "vp dlx serve dist",
         "deploy": "wrangler deploy",
         "deploy:preview": "wrangler versions upload",
-        "lint": "eslint '**/*.{ts,tsx}' --cache --no-error-on-unmatched-pattern",
-        "lint:fix": "eslint '**/*.{ts,tsx}' --fix --cache --no-error-on-unmatched-pattern",
-        "fmt": "prettier --write '**/*.{ts,tsx,json,md,css}' 'content/**/*.mdx' --cache --no-error-on-unmatched-pattern",
-        "fmt:check": "prettier --check '**/*.{ts,tsx,json,md,css}' 'content/**/*.mdx' --cache --no-error-on-unmatched-pattern",
+        "lint": "eslint '**/*.{ts,tsx}' --max-warnings=0 --cache --no-error-on-unmatched-pattern",
+        "lint:fix": "eslint '**/*.{ts,tsx}' --fix --max-warnings=0 --cache --no-error-on-unmatched-pattern",
         "tc": "tsgo --noEmit",
-        "test": "vitest run",
-        "test:watch": "vitest dev"
+        "test": "vp test run",
+        "test:watch": "vp test dev"
     },
     "dependencies": {
         "@fumari/image-size": "^0.1.1",
+        "@seedcord/brand": "workspace:^",
+        "@seedcord/custom-id": "workspace:^",
+        "@seedcord/errors": "workspace:^",
+        "@seedcord/eslint-plugin": "workspace:^",
         "@seedcord/ui": "workspace:^",
+        "@seedcord/utils": "workspace:^",
         "discord-component-embed": "workspace:^",
+        "es-toolkit": "catalog:deps",
+        "eslint-plugin-discordjs": "workspace:^",
         "fumadocs-core": "catalog:deps",
         "fumadocs-mdx": "catalog:deps",
         "lucide-react": "catalog:deps",
@@ -31,25 +33,26 @@
         "next": "catalog:deps",
         "react": "catalog:react",
         "react-dom": "catalog:react",
+        "remark-smartypants": "^3.1.0",
         "takumi-js": "catalog:deps",
         "unist-util-visit": "catalog:deps",
-        "zod": "^4.6.5"
+        "zod": "catalog:deps"
     },
     "devDependencies": {
         "@mdx-js/mdx": "catalog:deps",
         "@seedcord/eslint-config": "workspace:^",
+        "@seedcord/prose": "workspace:^",
         "@seedcord/tsconfig": "workspace:^",
-        "@seedcord/vitest-config": "workspace:^",
+        "@seedcord/vite-config": "workspace:^",
         "@tailwindcss/postcss": "catalog:deps",
         "@types/hast": "catalog:deps",
         "@types/mdast": "catalog:deps",
         "@types/mdx": "catalog:deps",
         "@types/react": "catalog:react",
         "@types/react-dom": "catalog:react",
-        "eslint": "^9.39.4",
+        "eslint": "catalog:eslint",
         "eslint-config-next": "catalog:eslint",
         "eslint-plugin-better-tailwindcss": "catalog:eslint",
-        "eslint-plugin-react-compiler": "catalog:eslint",
         "eslint-plugin-tailwind-canonical-classes": "catalog:eslint",
         "mdast-util-to-hast": "catalog:deps",
         "mdast-util-to-markdown": "catalog:deps",
@@ -57,9 +60,12 @@
         "prettier-plugin-tailwindcss": "catalog:deps",
         "schema-dts": "^2.1.0",
         "tailwindcss": "catalog:deps",
+        "type-fest": "catalog:deps",
         "typescript": "catalog:peer",
         "vfile": "catalog:deps",
-        "vitest": "catalog:test",
         "wrangler": "catalog:peer"
+    },
+    "engines": {
+        "node": "^24.22.1 || >=26.12.1"
     }
 }

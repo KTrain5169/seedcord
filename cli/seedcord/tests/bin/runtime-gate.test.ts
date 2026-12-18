@@ -3,12 +3,12 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 const run = promisify(execFile);
 const BIN = path.join(import.meta.dirname, '..', '..', 'bin', 'seedcord.mjs');
 
-// only a real process reaches the bin's own copy of the version check
+// only a real process runs the check at the bin's top level
 async function runBinOn(versions: { node: string; bun?: string }): Promise<{ code: number; stderr: string }> {
     const script = [
         ...Object.entries(versions).map(
@@ -26,15 +26,15 @@ async function runBinOn(versions: { node: string; bun?: string }): Promise<{ cod
 }
 
 describe('the seedcord bin', () => {
-    it('exits with the required range when node is too old', async () => {
-        const { code, stderr } = await runBinOn({ node: '22.18.0' });
+    it.each(['22.18.0', '24.10.0'])('rejects Node %s below the floor', async (node) => {
+        const { code, stderr } = await runBinOn({ node });
 
         expect(code).toBe(1);
-        expect(stderr).toContain('seedcord requires Node >=24.11 but this process runs 22.18.0.');
+        expect(stderr).toContain(`seedcord requires Node >=24.11 but this process runs ${node}.`);
     });
 
-    it('runs the cli when node meets the range', async () => {
-        const { code, stderr } = await runBinOn({ node: '99.0.0' });
+    it.each(['24.11.0', '24.22.0', '25.0.0', '26.5.1'])('runs the cli on Node %s', async (node) => {
+        const { code, stderr } = await runBinOn({ node });
 
         expect(stderr).toBe('');
         expect(code).toBe(0);

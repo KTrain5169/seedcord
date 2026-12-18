@@ -1,5 +1,6 @@
+import { cn } from 'cn';
+
 import { CopyAnchorButton } from './CopyAnchorButton';
-import { cn } from './lib/cn';
 import { tw } from './lib/tw';
 
 import type { ComponentProps, ReactElement } from 'react';
@@ -26,7 +27,7 @@ export function AnchoredHeading({
 }: AnchoredHeadingProps): ReactElement {
     return (
         <div className={cn('group', wrapperClassName)}>
-            <Tag {...props} id={id} className={className}>
+            <Tag {...props} id={id} className={cn('inline', className)}>
                 {children}
             </Tag>
             {id === undefined ? null : (

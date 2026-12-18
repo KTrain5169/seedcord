@@ -5,12 +5,12 @@ import { SeedcordErrorCode } from '@seedcord/errors';
 import { SeedcordTypeError } from '@seedcord/errors/internal';
 
 import type { ComponentDefsBrand } from '#src/decorators/brands';
+import type { CaseReturn } from '#src/handlers/runCase';
 import type { AnyCustomId, DecodedParams } from '@seedcord/custom-id';
-import type { Promisable } from 'type-fest';
 
 /**
- * route decorators store a handler's customId defs here, so the component base can decode
- * against them at runtime.
+ * route decorators store a handler's customId defs here for the component base to decode
+ * against at runtime.
  *
  * @internal
  */
@@ -18,8 +18,8 @@ import type { Promisable } from 'type-fest';
 export const ComponentDefsKey = Symbol.for('seedcord:custom-id:component-defs');
 
 /**
- * the phantom a component handler base carries. a route decorator constrains its argument to this, so
- * passing different defs to the decorator and the handler's generic is a compile error. never set at runtime.
+ * the phantom a component handler base has. passing different defs to the route decorator and the
+ * handler's generic is a compile error because the decorator constrains its argument to this. never set at runtime.
  *
  * @internal
  */
@@ -35,7 +35,7 @@ export interface DecodedComponentRoute {
 }
 
 /**
- * throws `CustomIdHandlerRouteMissing` when the class has no stored defs. a drifted or corrupt wire
+ * throws `CustomIdHandlerRouteMissing` when the class doesn't have stored defs. a drifted or corrupt wire
  * throws `StaleCustomId` or `InvalidCustomId`.
  *
  * @internal
@@ -52,6 +52,6 @@ export type SingleParams<Defs extends readonly AnyCustomId[]> = Defs extends rea
     : never;
 
 /** @internal */
-export type MatchArms<Defs extends readonly AnyCustomId[], Ret> = {
-    [Def in Defs[number] as Def['prefix']]: (params: DecodedParams<Def['shape']>) => Promisable<Ret>;
+export type MatchCases<Defs extends readonly AnyCustomId[], Ret> = {
+    [Def in Defs[number] as Def['prefix']]: (params: DecodedParams<Def['shape']>) => CaseReturn<Ret>;
 };

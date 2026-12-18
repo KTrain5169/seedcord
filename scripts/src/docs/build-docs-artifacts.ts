@@ -79,7 +79,7 @@ async function main(): Promise<void> {
 
         const { version } = pkg.manifest;
         const folder = formatDisplayPackageName(fullName);
-        // The extractor names api.json after the unscoped package name, which diverges from the
+        // The extractor writes api.json under the unscoped package name, which diverges from the
         // display folder when a displayName override is set.
         const apiSource = path.join(GENERATED_ROOT, `${fullName.split('/').pop() ?? fullName}.api.json`);
         const file = serializeProject(pkg);
@@ -104,7 +104,7 @@ async function main(): Promise<void> {
 
     const missing = findReexportsMissingFromOwner(ownership);
     if (missing.length > 0) {
-        throw new Error(`Re-exported symbols with no public home:\n  ${missing.join('\n  ')}`);
+        throw new Error(`Re-exported symbols without a public home:\n  ${missing.join('\n  ')}`);
     }
 
     const index = buildIndex(inputs, { updatedAt: new Date().toISOString() });

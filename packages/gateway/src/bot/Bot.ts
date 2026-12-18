@@ -1,17 +1,36 @@
-import { COMMAND_DEPLOY_TIMEOUT_MS, CommandRegistry, readBotToken } from '@seedcord/core/internal';
-import { DRAIN_TASK_TIMEOUT_MS, DRAIN_WINDOW_MS, ShutdownPhase, StartupPhase } from '@seedcord/core/node/internal';
+import {
+    COMMAND_DEPLOY_TIMEOUT_MS,
+    CommandRegistry,
+    EventDispatcher,
+    getDevChannel,
+    publicKeyOf,
+    readBotToken,
+    WebhookEventSource,
+    WebhookReceiver
+} from '@seedcord/core/internal';
+import {
+    DRAIN_TASK_TIMEOUT_MS,
+    DRAIN_WINDOW_MS,
+    InFlight,
+    ShutdownPhase,
+    StartupPhase
+} from '@seedcord/core/node/internal';
 import { SeedcordErrorCode, paint } from '@seedcord/errors';
 import { SeedcordError } from '@seedcord/errors/internal';
 import { Logger } from '@seedcord/logger';
+import { HostSeedcordKv } from '@seedcord/types/internal';
 import { Client, Events } from 'discord.js';
 
-import { EventDispatcher } from '#bControllers/EventDispatcher';
+import { GatewayEvents } from '#bControllers/GatewayEvents';
 import { InteractionDispatcher } from '#bControllers/InteractionDispatcher';
 import { assertGuildsIntent } from '#miscellaneous/assertGuildsIntent';
 
 import { EmojiInjector } from './injectors/EmojiInjector';
 
+import type { GatewayLens } from '#handlers/GatewayLens';
 import type { Core } from '#interfaces/Core';
+import type { Kv } from '@seedcord/core';
+import type { HmrManager } from '@seedcord/core/internal';
 import type { HmrAware, HmrUpdateEvent } from '@seedcord/types';
 import type { BitFieldResolvable, GatewayIntentsString } from 'discord.js';
 
@@ -22,9 +41,11 @@ const loggerSlot = Symbol('seedcord:bot:logger');
 const controllersSlot = Symbol('seedcord:bot:controllers');
 
 interface Controllers {
-    readonly interactions?: InteractionDispatcher | undefined;
-    readonly events?: EventDispatcher | undefined;
-    readonly commandRegistry?: CommandRegistry | undefined;
+    readonly interactions: InteractionDispatcher;
+    readonly events: EventDispatcher<GatewayLens>;
+    readonly commandRegistry: CommandRegistry;
+    // the web server skips the webhook route while this is undefined
+    readonly webhookReceiver: WebhookReceiver | undefined;
 }
 
 /**
@@ -39,21 +60,37 @@ export class Bot implements HmrAware {
 
     /** @internal */
     readonly [loggerSlot]: Logger = this.#logger;
+    readonly #inFlight = new InFlight(this.#logger, 'Dispatch');
     #isInitialized = false;
     readonly #readyToDeploy = Promise.withResolvers<boolean>();
 
     readonly #intents: BitFieldResolvable<GatewayIntentsString, number>;
     readonly #client: Client;
     readonly #emojiInjector: EmojiInjector;
-    readonly #interactions?: InteractionDispatcher;
-    readonly #events?: EventDispatcher;
-    readonly #commandRegistry?: CommandRegistry;
+    readonly #interactions: InteractionDispatcher;
+    readonly #events: EventDispatcher<GatewayLens>;
+    readonly #commandRegistry: CommandRegistry;
+    readonly #webhooks = new WebhookEventSource();
+    readonly #seedcordKv: Kv;
+    #receiver?: WebhookReceiver | undefined;
+    #loggedIn = false;
 
     /** @internal */
     public async onHmr(event: HmrUpdateEvent): Promise<void> {
-        if (this.#interactions) await this.#interactions.onHmr(event);
-        if (this.#events) await this.#events.onHmr(event);
-        if (this.#commandRegistry) await this.#commandRegistry.onHmr(event);
+        const typesBefore = this.#webhooks.types.length;
+        await this.#interactions.onHmr(event);
+        await this.#events.onHmr(event);
+        await this.#commandRegistry.onHmr(event);
+        // the first webhook handler needs a restart because only startup builds the receiver and the tunnel.
+        // typesBefore === 0 sends the notice for that first handler only, otherwise every later save shows the same prompt again
+        if (this.#loggedIn && typesBefore === 0 && this.#webhooks.hasListeners) {
+            getDevChannel()?.send('seedcord:restart-required', { file: event.file });
+        }
+    }
+
+    /** @internal */
+    public pauseDuringReloads(hmr: HmrManager): void {
+        hmr.pauseDuringReloads(this.#inFlight);
     }
 
     /** @internal */
@@ -61,14 +98,10 @@ export class Bot implements HmrAware {
         this.#intents = core.config.bot.clientOptions.intents;
         this.#client = new Client(core.config.bot.clientOptions);
 
-        if (core.config.bot.interactions.path) {
-            this.#interactions = new InteractionDispatcher(core);
-        }
-        if (core.config.bot.events.path) {
-            this.#events = new EventDispatcher(core);
-        }
-
-        if (core.config.bot.commands.path) this.#commandRegistry = new CommandRegistry(core);
+        this.#interactions = new InteractionDispatcher(core, this.#inFlight);
+        this.#events = new EventDispatcher(new GatewayEvents(core, this.#client, this.#webhooks), this.#inFlight);
+        this.#seedcordKv = core[HostSeedcordKv];
+        this.#commandRegistry = new CommandRegistry(core);
 
         this.#emojiInjector = new EmojiInjector(core);
 
@@ -78,7 +111,12 @@ export class Bot implements HmrAware {
 
     /** @internal */
     public get [controllersSlot](): Controllers {
-        return { interactions: this.#interactions, events: this.#events, commandRegistry: this.#commandRegistry };
+        return {
+            interactions: this.#interactions,
+            events: this.#events,
+            commandRegistry: this.#commandRegistry,
+            webhookReceiver: this.#receiver
+        };
     }
 
     /** @internal */
@@ -89,20 +127,28 @@ export class Bot implements HmrAware {
     }
 
     #registerStartupTasks(core: Core): void {
+        core.startup.addTask(StartupPhase.Configuration, 'interactions-initialization', () =>
+            this.#interactions.init()
+        );
+        core.startup.addTask(StartupPhase.Configuration, 'events-initialization', () => this.#events.init());
+
         core.startup.addTask(StartupPhase.Login, 'bot-initialization', async (signal) => {
             this.#logger.utils.initialization('Bot', 'start');
             await this.#init(signal);
             this.#logger.utils.initialization('Bot', 'end');
         });
 
-        const registry = this.#commandRegistry;
-        if (!registry) return;
         core.startup.addTask(
             StartupPhase.Login,
             'command-deploy',
-            (signal) => this.#deployCommands(registry, signal),
+            (signal) => this.#deployCommands(signal),
             COMMAND_DEPLOY_TIMEOUT_MS
         );
+
+        core.startup.addTask(StartupPhase.Ready, 'start-dispatch', () => {
+            this.#inFlight.open();
+            return Promise.resolve();
+        });
     }
 
     #registerShutdownTasks(core: Core): void {
@@ -110,23 +156,18 @@ export class Bot implements HmrAware {
             ShutdownPhase.Unbind,
             'stop-dispatch',
             () => {
-                this.#stopAccepting();
+                this.#inFlight.close();
                 return Promise.resolve();
             },
             UNBIND_TIMEOUT_MS
         );
-        core.shutdown.addTask(ShutdownPhase.Drain, 'drain-dispatch', () => this.#drain(), DRAIN_TASK_TIMEOUT_MS);
+        core.shutdown.addTask(
+            ShutdownPhase.Drain,
+            'drain-dispatch',
+            () => this.#inFlight.drain(DRAIN_WINDOW_MS),
+            DRAIN_TASK_TIMEOUT_MS
+        );
         core.shutdown.addTask(ShutdownPhase.Logout, 'stop-bot', async () => await this.#stop(), LOGOUT_TIMEOUT_MS);
-    }
-
-    #stopAccepting(): void {
-        this.#interactions?.stopAccepting();
-        this.#events?.stopAccepting();
-    }
-
-    async #drain(): Promise<void> {
-        // runs through allSettled since a rejecting drain must not abort the other dispatcher's drain
-        await Promise.allSettled([this.#interactions?.drain(DRAIN_WINDOW_MS), this.#events?.drain(DRAIN_WINDOW_MS)]);
     }
 
     async #init(signal: AbortSignal): Promise<void> {
@@ -137,13 +178,13 @@ export class Bot implements HmrAware {
         signal.addEventListener('abort', () => this.#readyToDeploy.resolve(false), { once: true });
 
         try {
-            const token = this.botToken;
-
-            if (this.#interactions) await this.#interactions.init();
-            if (this.#events) await this.#events.init();
-
-            await this.#login(token);
+            await this.#login(this.botToken);
             await this.#emojiInjector.init();
+            if (this.#webhooks.hasListeners) {
+                const publicKey = await publicKeyOf(this.#client.rest);
+                this.#receiver = new WebhookReceiver(publicKey, this.#seedcordKv, this.#webhooks);
+            }
+            this.#loggedIn = true;
         } catch (error) {
             this.#readyToDeploy.resolve(false);
             throw error;
@@ -151,11 +192,11 @@ export class Bot implements HmrAware {
         this.#readyToDeploy.resolve(true);
     }
 
-    async #deployCommands(registry: CommandRegistry, signal: AbortSignal): Promise<void> {
+    async #deployCommands(signal: AbortSignal): Promise<void> {
         // bot-initialization reports why it failed
         if (!(await this.#readyToDeploy.promise)) return;
 
-        await registry.deploy(signal, {
+        await this.#commandRegistry.deploy(signal, {
             routes: this.#interactions,
             check: (commands) => assertGuildsIntent(this.#intents, commands)
         });
@@ -170,8 +211,7 @@ export class Bot implements HmrAware {
     async #login(token: string): Promise<Bot> {
         const ready: PromiseWithResolvers<void> = Promise.withResolvers();
         this.#client.once(Events.ClientReady, () => ready.resolve());
-        void this.#client.login(token);
-        await ready.promise;
+        await Promise.all([this.#client.login(token), ready.promise]);
         this.#logger.info(`Logged in as ${paint.sky.bold(this.#client.user?.username)}!`);
         return this;
     }
@@ -191,14 +231,18 @@ export function botLoggerOf(bot: Bot): Logger {
     return bot[loggerSlot];
 }
 
-export function interactionsOf(bot: Bot): InteractionDispatcher | undefined {
+export function interactionsOf(bot: Bot): InteractionDispatcher {
     return bot[controllersSlot].interactions;
 }
 
-export function eventsOf(bot: Bot): EventDispatcher | undefined {
+export function eventsOf(bot: Bot): EventDispatcher<GatewayLens> {
     return bot[controllersSlot].events;
 }
 
-export function commandRegistryOf(bot: Bot): CommandRegistry | undefined {
+export function commandRegistryOf(bot: Bot): CommandRegistry {
     return bot[controllersSlot].commandRegistry;
+}
+
+export function webhookReceiverOf(bot: Bot): WebhookReceiver | undefined {
+    return bot[controllersSlot].webhookReceiver;
 }

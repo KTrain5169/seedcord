@@ -1,7 +1,9 @@
 import path from 'node:path';
 
-import { ShutdownPhase, shutdownOf } from '@seedcord/core/node/internal';
-import { describe, expect, it } from 'vitest';
+import { MemoryDriver } from '@seedcord/core';
+import { shutdownOf } from '@seedcord/core/node/internal';
+import { HttpStatus } from '@seedcord/utils/internal/http';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { Seedcord } from '#src/node/Seedcord';
 import { slashPayload } from '#tests/helpers/interactions';
@@ -23,7 +25,7 @@ describe('http Seedcord class', () => {
 
         const response = await postSigned(host, signer, '{"type":1}');
 
-        expect(response.status).toBe(200);
+        expect(response.status).toBe(HttpStatus.Ok);
         await expect(response.json()).resolves.toEqual({ type: 1 });
     });
 
@@ -34,7 +36,14 @@ describe('http Seedcord class', () => {
 
         const response = await postSigned(host, signer, JSON.stringify(slashPayload('ping')));
 
-        expect(response.status).toBe(202);
+        expect(response.status).toBe(HttpStatus.Accepted);
+    });
+
+    it('backs core.kv with config.kv', async () => {
+        const driver = new MemoryDriver();
+        await using host = new Seedcord({ ...config(), kv: driver });
+
+        expect(host.kv.driver).toBe(driver);
     });
 
     it('shutdown closes the server', async () => {
@@ -48,15 +57,7 @@ describe('http Seedcord class', () => {
         await expect(fetch(url, { method: 'POST' })).rejects.toThrow();
     });
 
-    it('skips the health server on healthCheck: false', async () => {
-        await bindSignedEnv();
-        await using host = new Seedcord(config());
-        await host.start();
-
-        expect(shutdownOf(host).removeTask(ShutdownPhase.Drain, 'stop-healthcheck-server')).toBe(false);
-    });
-
-    it('username stays undefined before the ready fetch', async () => {
+    it('username is undefined before the ready fetch', async () => {
         await bindSignedEnv();
         await using host = new Seedcord(config());
         await host.start();

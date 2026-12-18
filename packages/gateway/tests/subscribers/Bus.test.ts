@@ -1,34 +1,35 @@
-import { HmrManager, SubscriberLoader } from '@seedcord/core/internal';
-import { describe, expect, afterEach, vi } from 'vitest';
+import { PublishDefault, RegisteredCount, setDevChannel, SubscriberLoader } from '@seedcord/core/internal';
+import { describe, expect, afterEach, onTestFinished, vi } from 'vite-plus/test';
 
 import { Seedcord } from '#src/Seedcord';
+import { readyOnLogin } from '#tests/utils/readyOnLogin';
 import { seedcordPath } from '#tests/utils/source-path';
 import { testConfig } from '#tests/utils/test-config';
 import { it } from '#tests/utils/test-env';
 
-import type { HmrUpdateEvent } from '@seedcord/types';
+import type { DevChannel, SeedcordCliEvents, SeedcordFrameworkEvents } from '@seedcord/types/internal';
+import type { Interaction } from 'discord.js';
 
-interface Registration {
-    ctor?: (new (...args: unknown[]) => unknown) | undefined;
-    frequency: string;
-}
-
-interface PrivateBus {
-    subscribersMap: Map<string, Registration[]>;
-}
-
-interface PrivateHmrManager {
-    handleUpdate(event: HmrUpdateEvent): Promise<void>;
-}
+// UnknownException and HandledException
+const DEFAULT_SUBSCRIBERS = 2;
+const RUNS_SLOT = '__seedcordBusTestRuns';
 
 // Seedcord builds the same loader from its config
 function loaderOf(instance: Seedcord): SubscriberLoader {
-    return new SubscriberLoader(instance.bus, instance.config.subscribers.path);
+    return new SubscriberLoader(instance.bus, instance.config.subscribers, instance);
 }
 
-// justified: PrivateBus exposes the private subscribersMap for assertion
-function registrationsOf(instance: Seedcord, key: string): Registration[] | undefined {
-    return (instance.bus as unknown as PrivateBus).subscribersMap.get(key);
+function fixtureRecording(label: string): string {
+    return `
+            import { Subscriber, Subscribe } from '${seedcordPath}';
+
+            @Subscribe(['anyInteraction'])
+            export class LogSubscriber extends Subscriber {
+                public async execute() {
+                    globalThis.${RUNS_SLOT}.push('${label}');
+                }
+            }
+            `;
 }
 
 describe('Bus Integration', () => {
@@ -43,7 +44,7 @@ describe('Bus Integration', () => {
             `
             import { Subscriber, Subscribe } from '${seedcordPath}';
 
-            @Subscribe('unknownException')
+            @Subscribe(['unknownException'])
             export class LogSubscriber extends Subscriber {
                 public async execute() {
                     console.log('Subscriber executed');
@@ -58,94 +59,77 @@ describe('Bus Integration', () => {
         // subscribers load in Configuration. Login rejects later without a real token
         await seedcord.start().catch(() => undefined);
 
-        // unknownException has a default handler (UnknownException), plus our custom one = 2
-        expect(registrationsOf(seedcord, 'unknownException')).toHaveLength(2);
+        expect(seedcord.bus[RegisteredCount]).toBe(DEFAULT_SUBSCRIBERS + 1);
     });
 
     it('should handle HMR updates for subscribers', async ({ testEnv }) => {
+        const runs: string[] = [];
+        Reflect.set(globalThis, RUNS_SLOT, runs);
+        using _runsSlot = { [Symbol.dispose]: () => Reflect.deleteProperty(globalThis, RUNS_SLOT) };
         const subscribersDir = 'subscribers';
-        const filePath = await testEnv.createFile(
-            `${subscribersDir}/LogSubscriber.ts`,
-            `
-            import { Subscriber, Subscribe } from '${seedcordPath}';
-
-            @Subscribe('unknownException')
-            export class LogSubscriber extends Subscriber {
-                public async execute() {
-                    console.log('Subscriber executed');
-                }
-            }
-            `
-        );
+        const filePath = await testEnv.createFile(`${subscribersDir}/LogSubscriber.ts`, fixtureRecording('before'));
 
         const config = testConfig({ subscribers: testEnv.resolvePath(subscribersDir) });
 
         await using seedcord = new Seedcord(config);
         const loader = loaderOf(seedcord);
         await loader.init();
+        // justified: the fixture subscriber ignores the payload
+        const interaction = {} as Interaction;
+        const publish = (): void => seedcord.bus[PublishDefault]('anyInteraction', { interaction });
 
-        const handlersBefore = registrationsOf(seedcord, 'unknownException');
+        publish();
+        await vi.waitFor(() => expect(runs).toEqual(['before']));
+        runs.length = 0;
 
-        expect(handlersBefore).toHaveLength(2);
-        const customHandlerBefore = handlersBefore?.[1]?.ctor;
+        await testEnv.createFile(`${subscribersDir}/LogSubscriber.ts`, fixtureRecording('after'));
+        await loader.onHmr({ file: filePath, type: 'update' });
 
-        await testEnv.createFile(
-            `${subscribersDir}/LogSubscriber.ts`,
-            `
-            import { Subscriber, Subscribe } from '${seedcordPath}';
-
-            @Subscribe('unknownException')
-            export class LogSubscriber extends Subscriber {
-                public async execute() {
-                    console.log('Subscriber updated');
-                }
-            }
-            `
-        );
-
-        await loader.onHmr({
-            file: filePath,
-            type: 'update'
-        });
-
-        const handlersAfter = registrationsOf(seedcord, 'unknownException');
-
-        expect(handlersAfter).toHaveLength(2);
-        const customHandlerAfter = handlersAfter?.[1]?.ctor;
-        expect(customHandlerAfter).not.toBe(customHandlerBefore);
-        expect(customHandlerAfter?.name).toBe('LogSubscriber');
+        expect(seedcord.bus[RegisteredCount]).toBe(DEFAULT_SUBSCRIBERS + 1);
+        publish();
+        await vi.waitFor(() => expect(runs).toEqual(['after']));
     });
 
-    it('registers the Bus with the HMR manager, so an update dispatch reaches it', async ({ testEnv }) => {
-        const subscribersDir = 'subscribers';
-        const filePath = await testEnv.createFile(
-            `${subscribersDir}/LogSubscriber.ts`,
-            `
-            import { Subscriber, Subscribe } from '${seedcordPath}';
+    it('runs a subscriber once per event when a barrel re-exports it', async ({ testEnv }) => {
+        const runs: string[] = [];
+        Reflect.set(globalThis, RUNS_SLOT, runs);
+        using _runsSlot = { [Symbol.dispose]: () => Reflect.deleteProperty(globalThis, RUNS_SLOT) };
+        await testEnv.createFile('subscribers/LogSubscriber.ts', fixtureRecording('run'));
+        await testEnv.createFile('subscribers/index.ts', `export { LogSubscriber } from './LogSubscriber';\n`);
 
-            @Subscribe('unknownException')
-            export class LogSubscriber extends Subscriber {
-                public async execute() {
-                    console.log('Subscriber executed');
-                }
-            }
-            `
-        );
+        await using seedcord = new Seedcord(testConfig({ subscribers: testEnv.resolvePath('subscribers') }));
+        await loaderOf(seedcord).init();
+        // justified: the fixture subscriber ignores the payload
+        seedcord.bus[PublishDefault]('anyInteraction', { interaction: {} as Interaction });
 
-        const config = testConfig({ subscribers: testEnv.resolvePath(subscribersDir) });
+        await vi.waitFor(() => expect(runs).toEqual(['run']));
+    });
 
-        const register = vi.spyOn(HmrManager.prototype, 'register');
-        await using seedcord = new Seedcord(config);
-        // hmr registration runs in Configuration. Login rejects later without a real token
-        await seedcord.start().catch(() => undefined);
+    it('runs the new code of a subscriber you save under seedcord dev', async ({ testEnv }) => {
+        const runs: string[] = [];
+        Reflect.set(globalThis, RUNS_SLOT, runs);
+        using _runsSlot = { [Symbol.dispose]: () => Reflect.deleteProperty(globalThis, RUNS_SLOT) };
+        const filePath = await testEnv.createFile('subscribers/LogSubscriber.ts', fixtureRecording('before'));
 
-        // justified: only the vite dev channel calls the private handleUpdate
-        const hmrManager = register.mock.contexts[0] as PrivateHmrManager;
-        const subscribers = register.mock.calls.map(([module]) => module).find((m) => m instanceof SubscriberLoader)!;
-        const onHmr = vi.spyOn(subscribers, 'onHmr');
-        const event: HmrUpdateEvent = { file: filePath, type: 'update' };
-        await hmrManager.handleUpdate(event);
+        const cliSends = new Map<string, (payload: unknown) => void>();
+        // justified: this fake has send, on and off like a DevChannel. only their types are looser
+        setDevChannel({
+            send: vi.fn(),
+            on: (event: string, listener: (payload: unknown) => void) => void cliSends.set(event, listener),
+            off: vi.fn()
+        } as unknown as DevChannel<SeedcordFrameworkEvents, SeedcordCliEvents>);
+        onTestFinished(() => setDevChannel(undefined));
 
-        expect(onHmr).toHaveBeenCalledWith(event);
+        await using seedcord = new Seedcord(testConfig({ subscribers: testEnv.resolvePath('subscribers') }));
+        readyOnLogin(seedcord);
+        await seedcord.start();
+        await testEnv.createFile('subscribers/LogSubscriber.ts', fixtureRecording('after'));
+        cliSends.get('seedcord:hmr')?.({ file: filePath, type: 'update' });
+
+        await vi.waitFor(() => {
+            // justified: the fixture subscriber ignores the payload
+            seedcord.bus[PublishDefault]('anyInteraction', { interaction: {} as Interaction });
+            expect(runs).toContain('after');
+        });
     });
 });

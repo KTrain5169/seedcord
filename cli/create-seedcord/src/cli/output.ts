@@ -7,7 +7,7 @@ import { CommandFailed } from '#scaffold/exec';
 
 import type { StepUi } from '#cli/steps';
 
-const SUMMARY_LABELS = ['intents', 'next', 'invite', 'again', 'guide'] as const;
+const SUMMARY_LABELS = ['intents', 'next', 'invite', 'again', 'guide', 'discord'] as const;
 
 type SummaryLabel = (typeof SUMMARY_LABELS)[number];
 
@@ -29,7 +29,7 @@ export class CreateOutput {
         private readonly stdout: Stdout = process.stdout,
         private readonly stderr: Stdout = process.stderr
     ) {
-        this.labelWidth = Math.max(...[...labels, ...SUMMARY_LABELS].map((label) => label.length));
+        this.labelWidth = StepRow.labelWidth([...labels, ...SUMMARY_LABELS]);
     }
 
     public header(): void {
@@ -37,7 +37,7 @@ export class CreateOutput {
     }
 
     public answer(label: string, shown: string): void {
-        this.line(`${paint.mint(paint.check)} ${label.padEnd(this.labelWidth)}  ${shown}`);
+        this.line(StepRow.answered(label, this.labelWidth, shown));
     }
 
     public stepRows(): StepUi {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { CARD, PageAsset, TWIN } from '#src/PageAsset';
 
@@ -7,11 +7,11 @@ describe('the file a page asset is written to', () => {
         expect(TWIN.fileSegments(['commands', 'options'])).toEqual(['commands', 'options.md']);
     });
 
-    it('names a tab index after the tab', () => {
+    it('takes a tab index file name from the tab', () => {
         expect(CARD.fileSegments(['commands'])).toEqual(['commands.png']);
     });
 
-    it('names the root page index', () => {
+    it('builds the root page index path', () => {
         expect(TWIN.fileSegments([])).toEqual(['index.md']);
     });
 });
@@ -21,15 +21,15 @@ describe('the page an asset file points back at', () => {
         expect(CARD.pageSegments(CARD.fileSegments(segments))).toEqual(segments);
     });
 
-    it('reaches no page when the extension is missing', () => {
+    it("doesn't reach a page when the extension is missing", () => {
         expect(TWIN.pageSegments(['commands', 'options'])).toBeUndefined();
     });
 
-    it('reaches no page for an empty path', () => {
+    it("doesn't reach a page for an empty path", () => {
         expect(TWIN.pageSegments([])).toBeUndefined();
     });
 
-    it('reaches no page when the extension belongs to the other asset', () => {
+    it("doesn't reach a page when the extension belongs to the other asset", () => {
         expect(TWIN.pageSegments(['commands', 'options.png'])).toBeUndefined();
     });
 });
@@ -73,7 +73,7 @@ describe('the asset a url asks for', () => {
         expect(PageAsset.forPath('/commands/options.png')).toBe(CARD);
     });
 
-    it('finds none for a page url', () => {
+    it('returns undefined for a page url', () => {
         expect(PageAsset.forPath('/commands/options/')).toBeUndefined();
     });
 });

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { recordThrownBy, vitePluginThrew } from '#src/files/importFailed';
 
@@ -12,7 +12,7 @@ function messageOf(error: unknown): string {
 }
 
 describe('vitePluginThrew', () => {
-    it('names the plugin that threw when its error passes through another plugin hook', () => {
+    it('reports the plugin that threw when its error passes through another plugin hook', () => {
         const thrown = recordThrownBy(new Error('bad yaml'), {
             plugin: 'inner-yaml',
             hook: 'load',

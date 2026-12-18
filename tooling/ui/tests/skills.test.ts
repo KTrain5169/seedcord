@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { agentSkillsIndex, skillDigest, skillResponse, skillsIndex, skillUrl } from '#src/skills';
 import { SEEDCORD_SKILL } from '#src/skills/seedcord';
@@ -13,7 +13,7 @@ interface AgentIndex {
 }
 
 describe('the v0.2.0 index', () => {
-    it('names the schema a client matches against', async () => {
+    it('sets the schema a client matches against', async () => {
         const index = (await agentSkillsIndex([SEEDCORD_SKILL])) as AgentIndex;
 
         expect(index.$schema).toBe('https://schemas.agentskills.io/discovery/0.2.0/schema.json');
@@ -48,7 +48,7 @@ describe('the v0.1.0 index', () => {
         expect(index.skills[0]?.files).toEqual(['SKILL.md']);
     });
 
-    it('carries no schema, which is what marks it v0.1.0', () => {
+    it('omits $schema, which marks it v0.1.0', () => {
         expect(skillsIndex([SEEDCORD_SKILL])).not.toHaveProperty('$schema');
     });
 });

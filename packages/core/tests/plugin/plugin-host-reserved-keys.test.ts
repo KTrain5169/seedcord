@@ -1,14 +1,10 @@
 import { SeedcordErrorCode } from '@seedcord/errors';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'vite-plus/test';
 
 import { Plugin } from '#src/plugin/Plugin';
 import { TestPluginHost } from '#tests/utils/TestPluginHost';
 
-class Anywhere extends Plugin {
-    public init(): Promise<void> {
-        return Promise.resolve();
-    }
-}
+class Anywhere extends Plugin {}
 
 // a key built at runtime, past the compile gate
 const widen = (value: string): string => value;
@@ -42,7 +38,7 @@ describe('a reserved framework channel as an attach key', () => {
     });
 
     it('reports the reserved code for a channel that is also a host member', () => {
-        // gateway's Seedcord carries a `bot` member
+        // gateway's Seedcord has a `bot` member
         class BotHost extends TestPluginHost {
             public readonly bot = {};
         }

@@ -1,4 +1,4 @@
-import { describe, it, expect, expectTypeOf } from 'vitest';
+import { describe, it, expect, expectTypeOf } from 'vite-plus/test';
 
 import { and, or } from '#gates/combinators';
 import { defineGate } from '#gates/Gate';
@@ -11,7 +11,7 @@ import { TestNotice } from '#tests/utils/TestNotice';
 import type { Gate, GateContextBase, RequiredOf } from '#gates/Gate';
 import type { RenderContext } from '@seedcord/types';
 
-// gates ignore ctx here, so a minimal cast stands in
+// a minimal cast stands in because gates ignore ctx here
 const ctx = {} as unknown as GateContextBase;
 
 const AgnosticGate = defineGate('any', () => {});
@@ -29,7 +29,7 @@ expectTypeOf(or(and(AgnosticGate, or(AgnosticGate, AgnosticGate)), AgnosticGate)
 expectTypeOf<RequiredOf<string>>().toEqualTypeOf<never>();
 
 describe('and', () => {
-    it('runs every arm in order and passes when all pass', async () => {
+    it('runs every gate in order and passes when all pass', async () => {
         const order: string[] = [];
         const A = defineGate('a', () => {
             order.push('a');
@@ -57,7 +57,7 @@ describe('and', () => {
         expect(order).toEqual(['a']);
     });
 
-    it('names itself after its arms at runtime, matching the type-level name', () => {
+    it('builds its name from its gates at runtime, matching the type-level name', () => {
         const A = defineGate('a', () => {});
         const B = defineGate('b', () => {});
 
@@ -65,7 +65,7 @@ describe('and', () => {
         expect(or(A, B).name).toBe('a | b');
     });
 
-    it('wraps a nested combinator so the grouping survives the join', () => {
+    it('wraps a nested combinator so the joined name keeps the grouping', () => {
         const A = defineGate('a', () => {});
         const B = defineGate('b', () => {});
         const C = defineGate('c', () => {});
@@ -88,7 +88,7 @@ describe('and', () => {
 });
 
 describe('or', () => {
-    it('passes on the first arm that passes and skips the rest', async () => {
+    it('passes on the first gate that passes and skips the rest', async () => {
         const order: string[] = [];
         const A = defineGate('a', () => {
             order.push('a');
@@ -102,7 +102,7 @@ describe('or', () => {
         expect(order).toEqual(['a']);
     });
 
-    it('catches a report-false refusal and tries the next arm', async () => {
+    it('catches a report-false refusal and tries the next gate', async () => {
         const order: string[] = [];
         const A = defineGate('a', () => {
             order.push('a');
@@ -159,7 +159,7 @@ describe('or', () => {
         await expect(or(A, B).check(ctx)).rejects.toThrow('boom');
     });
 
-    it('throws a refusal when every arm refuses', async () => {
+    it('throws a refusal when every gate refuses', async () => {
         const A = defineGate('a', () => {
             throw new TestNotice('a refused');
         });
@@ -170,7 +170,7 @@ describe('or', () => {
         await expect(or(A, B).check(ctx)).rejects.toBeInstanceOf(Notice);
     });
 
-    it('lists each arm summary when every refusing arm has one', async () => {
+    it('lists each gate summary when every refusing gate has one', async () => {
         const A = defineGate('a', () => {
             const notice = new TestNotice('a');
             notice.summary = 'Manage Server';
@@ -190,14 +190,14 @@ describe('or', () => {
             );
 
         expect(thrown).toBeInstanceOf(Notice);
-        // the list render ignores ctx, so a minimal cast stands in
+        // a minimal cast is enough since the list render ignores ctx
         const reply = (thrown as Notice).render({} as unknown as RenderContext);
         const description = cardJson(reply);
         expect(description).toContain('Manage Server');
         expect(description).toContain('be a bot owner');
     });
 
-    it('falls back to the neutral refusal when an arm has no summary', async () => {
+    it("falls back to the neutral refusal when a gate doesn't set summary", async () => {
         const A = defineGate('a', () => {
             const notice = new TestNotice('a');
             notice.summary = 'Manage Server';
@@ -213,7 +213,7 @@ describe('or', () => {
                 () => {
                     throw new Error('expected a refusal');
                 },
-                // the render ignores ctx, so a minimal cast stands in
+                // ctx is a minimal cast. the render ignores it
                 (error: Notice) => error.render({} as unknown as RenderContext)
             );
 
@@ -222,7 +222,7 @@ describe('or', () => {
         expect(description).toContain('not allowed');
     });
 
-    it('throws the author fail notice when every arm refuses', async () => {
+    it('throws the author fail notice when every gate refuses', async () => {
         const A = defineGate('a', () => {
             throw new TestNotice('a');
         });
@@ -234,7 +234,7 @@ describe('or', () => {
         await expect(or(A, B, { fail }).check(ctx)).rejects.toBe(fail);
     });
 
-    it('calls the author fail factory with ctx when every arm refuses', async () => {
+    it('calls the author fail factory with ctx when every gate refuses', async () => {
         const A = defineGate('a', () => {
             throw new TestNotice('a');
         });
@@ -264,22 +264,22 @@ describe('or', () => {
 });
 
 describe('combinator typing on the scalar base', () => {
-    it('rejects or() with no arms at compile time', () => {
-        // @ts-expect-error or requires at least two arms
+    it('rejects or() without gates at compile time', () => {
+        // @ts-expect-error or requires at least two gates
         or();
     });
 
-    it('rejects and() with no arms at compile time', () => {
-        // @ts-expect-error and requires at least two arms
+    it('rejects and() without gates at compile time', () => {
+        // @ts-expect-error and requires at least two gates
         and();
     });
 
-    it('rejects or() with one arm at compile time', () => {
+    it('rejects or() with one gate at compile time', () => {
         // @ts-expect-error or of one gate is just that gate, so it requires at least two
         or(AgnosticGate);
     });
 
-    it('rejects and() with one arm at compile time', () => {
+    it('rejects and() with one gate at compile time', () => {
         // @ts-expect-error and of one gate is just that gate, so it requires at least two
         and(AgnosticGate);
     });
@@ -290,7 +290,7 @@ describe('combinator typing on the scalar base', () => {
         or(AgnosticGate, AgnosticGate, { fail }, { fail });
     });
 
-    it('rejects an options object with no gates', () => {
+    it('rejects an options object without gates', () => {
         const fail = new TestNotice('x');
         // @ts-expect-error or requires at least two gates before the options
         or({ fail });

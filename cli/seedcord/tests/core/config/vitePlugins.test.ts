@@ -1,7 +1,7 @@
 import { stripVTControlCharacters } from 'node:util';
 
 import { isSeedcordError, SeedcordErrorCode } from '@seedcord/errors';
-import { assert, describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vite-plus/test';
 
 import { rethrowVitePluginError } from '#core/config/vitePlugins';
 import { vitePluginsOf } from '#tests/vitePluginsOf';
@@ -118,6 +118,17 @@ describe('a plugin from vitePlugins that throws', () => {
         expect(messageOf(caught)).toContain('its configResolved hook');
     });
 
+    it('keeps a filter that the plugin sets on its own hook after the wrap', async () => {
+        // vite-plugin-svelte sets this in configResolved when you don't configure a preprocessor.
+        // without the filter, its transform throws on every module the bot loads
+        const transform = { handler: (): undefined => undefined };
+        const plugin = await onlyPlugin({ name: 'svelte-like', transform });
+
+        Object.assign(transform, { filter: { id: /$./ } });
+
+        expect(plugin.transform).toMatchObject({ filter: { id: /$./ } });
+    });
+
     it('is found among the errors rolldown collects for a build', async () => {
         const plugin = await onlyPlugin({
             name: 'shop-loader',
@@ -188,7 +199,7 @@ describe('VitePlugins.create', () => {
     });
 
     it.each([['yaml'], [{ transform: () => undefined }]])(
-        'throws CliConfigInvalidField for the entry %o that has no plugin name',
+        "throws CliConfigInvalidField for the entry %o that doesn't have a plugin name",
         async (entry) => {
             const vitePlugins = vitePluginsOf(() => [entry], CONFIG_FILE);
 

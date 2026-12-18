@@ -2,10 +2,11 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
+import { expectedEmojis } from '@seedcord/core/internal';
 import { SeedcordErrorCode, paint } from '@seedcord/errors';
 import { SeedcordError } from '@seedcord/errors/internal';
-import { HostAugmentTarget, HostPluginKeys, type SeedcordInstance } from '@seedcord/types/internal';
-import { posixRelative } from '@seedcord/utils/internal';
+import { HostAugmentTarget, HostPlugins, type SeedcordInstance } from '@seedcord/types/internal';
+import { importSpecifier } from '@seedcord/utils/internal';
 
 import { openProjectWithSteps } from '#core/config/openProjectWithSteps';
 import { ProjectLoader } from '#core/config/ProjectLoader';
@@ -17,6 +18,7 @@ import { printResolvedConfig } from '#core/output/printResolvedConfig';
 import { startupShell } from '#src/core/ShellMode';
 
 import { AugmentationBuilder } from './AugmentationBuilder';
+import { PluginTypesCollector } from './PluginTypesCollector';
 import { renderAugmentation } from './renderAugmentation';
 
 import type { ProjectOpener } from '#core/config/openProjectWithSteps';
@@ -25,11 +27,11 @@ import type { ModuleLoader } from '#core/modules/ModuleLoader';
 import type { Steps } from '#core/output/Steps';
 import type { ProjectFiles } from '#core/project/ProjectFiles';
 import type { ScannedCommand } from './AugmentationBuilder';
+import type { EmojiTags, PluginTypeTable } from './renderAugmentation';
+import type { ExpectedEmoji } from '@seedcord/core/internal';
 import type { ILogger } from '@seedcord/types';
 
-const OUTPUT_FILENAME = 'seedcord-gen.d.ts';
-
-const ENTRY_EXTENSION = /\.[mc]?[jt]sx?$/;
+const OUTPUT_FILENAME = 'seedcord-gen.ts';
 
 export interface LoadedBot {
     readonly config: ResolvedSeedcordConfig;
@@ -43,6 +45,7 @@ export const CODEGEN_STEPS = [
     'load plugins',
     'load bot',
     'scan commands',
+    'run plugin codegen',
     'write types',
     'compare types'
 ] as const;
@@ -53,17 +56,15 @@ interface CodegenResult {
     changed: boolean;
 }
 
+function emojiTags(expected: readonly ExpectedEmoji[]): EmojiTags {
+    return Object.fromEntries(expected.map(({ key, kind }) => [key, kind]));
+}
+
 interface CodegenRunnerDeps {
     readonly steps: Steps<CodegenStep>;
     readonly projectLoader: ProjectOpener;
     readonly generator: AugmentationBuilder;
     readonly logger: ILogger;
-}
-
-// extensionless resolves under moduleResolution bundler, which a seedcord project sets
-function botSpecifier(root: string, instance: string): string {
-    const posix = posixRelative(root, instance).replace(ENTRY_EXTENSION, '');
-    return posix.startsWith('.') ? posix : `./${posix}`;
 }
 
 export class CodegenRunner {
@@ -96,29 +97,41 @@ export class CodegenRunner {
 
     private async generate({ config, files, instance, modules }: LoadedBot, check: boolean): Promise<CodegenResult> {
         const { steps } = this.deps;
-        const commandsPath = instance.config.bot.commands.path;
+        const scanner = new CommandScanner(modules, files, instance[HostPlugins]);
         const commands = await steps.step(
             'scan commands',
-            () => (commandsPath ? new CommandScanner(modules, files).scan(commandsPath) : Promise.resolve([])),
+            async () => (await scanner.scan(instance.config.bot.commands?.path)) ?? [],
             (found) => paint.mute(plural(found.length, 'command'))
         );
 
+        const types = await steps.step('run plugin codegen', () =>
+            PluginTypesCollector.collect(instance, modules, config.root)
+        );
+
         const outputPath = resolve(config.root, OUTPUT_FILENAME);
-        const render = (): string => this.render(config, instance, commands);
+        const render = (): Promise<string> => this.render(config, instance, commands, types);
         if (check) {
-            await steps.step('compare types', () => this.check(render(), outputPath));
+            await steps.step('compare types', async () => this.check(await render(), outputPath));
             return { outputPath, changed: false };
         }
 
-        const changed = await steps.step('write types', () => this.write(render(), outputPath));
+        const changed = await steps.step('write types', async () => this.write(await render(), outputPath));
         return { outputPath, changed };
     }
 
-    private render(config: ResolvedSeedcordConfig, instance: SeedcordInstance, commands: ScannedCommand[]): string {
-        const emojis = instance.config.bot.emojis ?? {};
-        return renderAugmentation(this.deps.generator.generate(commands, emojis), instance[HostAugmentTarget], {
-            specifier: botSpecifier(config.root, config.instance),
-            keys: instance[HostPluginKeys]
+    private async render(
+        config: ResolvedSeedcordConfig,
+        instance: SeedcordInstance,
+        commands: ScannedCommand[],
+        types: PluginTypeTable
+    ): Promise<string> {
+        const tables = this.deps.generator.generate(commands);
+        const emojis = emojiTags(await expectedEmojis(instance.config.bot.emojis));
+        return renderAugmentation({ ...tables, emojis }, instance[HostAugmentTarget], {
+            specifier: importSpecifier(config.root, config.instance),
+            keys: instance[HostPlugins].keys,
+            types,
+            members: instance[HostPlugins].members
         });
     }
 

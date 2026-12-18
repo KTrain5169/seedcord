@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { ReleaseEntries } from '#src/release/ReleaseEntries';
 import { ReleaseNotes } from '#src/release/ReleaseNotes';
@@ -70,7 +70,7 @@ describe('ReleaseNotes', () => {
         ).toBe(true);
     });
 
-    it('leaves the links off when no release came before', () => {
+    it('skips the links for the first release', () => {
         expect(notes()).not.toContain('See what changed');
     });
 
@@ -156,10 +156,18 @@ describe('ReleaseNotes', () => {
             entries: new ReleaseEntries(both)
         }).body();
 
-        expect(body.indexOf('#### 🐛 Fixed the TypeScript')).toBeLessThan(body.indexOf('#### 🔧 Reworded'));
+        expect(body).toContain(
+            [
+                '## 👥 Shared changes',
+                '**🐛 Fixed**',
+                '- Fixed the TypeScript 5.9 peer conflict.\n\n    `core` `errors`',
+                '**🔧 Changed**',
+                '- Reworded the README.\n\n    `core` `errors`'
+            ].join('\n\n')
+        );
     });
 
-    it('keeps the later paragraphs of a shared change out of a code block', () => {
+    it('keeps the later paragraphs of a shared change inside its bullet', () => {
         const entry = '- Added `shutdownDeadline`. ([#309](url))\n\n    A zero deadline throws.';
         const both = ['@seedcord/core', '@seedcord/errors'].map((name) => ({
             name,
@@ -176,7 +184,7 @@ describe('ReleaseNotes', () => {
         }).body();
 
         expect(body).toContain(
-            '#### ✨ Added `shutdownDeadline`. ([#309](url))\n\nA zero deadline throws.\n\n`core` `errors`'
+            '**✨ Minor**\n\n- Added `shutdownDeadline`. ([#309](url))\n\n    A zero deadline throws.\n\n    `core` `errors`'
         );
     });
 
@@ -298,7 +306,7 @@ describe('ReleaseNotes', () => {
         expect(headings).toEqual(expected.map((name) => `### \`${name}\``));
     });
 
-    it('files a patch that fixes nothing under changed', () => {
+    it('files a patch that is not a fix under changed', () => {
         const reworded = {
             name: '@seedcord/logger',
             version: '0.4.4',
@@ -316,12 +324,12 @@ describe('ReleaseNotes', () => {
         expect(body).toContain('**🔧 Changed**\n\n- Reworded the README.');
     });
 
-    it('throws on a package in a folder with no section heading', () => {
+    it('throws on a package in a folder without a section heading', () => {
         const unknown = {
-            name: '@seedcord/vitest-config',
+            name: '@seedcord/vite-config',
             version: '0.2.1',
             directory: 'configs/vitest-config',
-            changelog: '# @seedcord/vitest-config\n'
+            changelog: '# @seedcord/vite-config\n'
         };
 
         expect(
@@ -335,6 +343,40 @@ describe('ReleaseNotes', () => {
         ).toThrow(/configs/);
     });
 
+    it('labels a 1.0.0 entry as stable and lists it above the breaking changes', () => {
+        const embed = {
+            name: 'discord-component-embed',
+            version: '1.0.0',
+            oldVersion: '0.5.1',
+            directory: 'packages/discord-component-embed',
+            changelog: lines(
+                '# discord-component-embed',
+                '',
+                '## 1.0.0',
+                '',
+                '### 💥 Major (breaking)',
+                '',
+                '- Dropped the `legacy` preset.',
+                '',
+                '### 🎉 Stable',
+                '',
+                '- Now stable at 1.0.0.',
+                ''
+            )
+        };
+
+        const body = new ReleaseNotes({
+            repo: 'seedcord/seedcord',
+            tag: 'release-2026.10.07',
+            published: [embed],
+            entries: new ReleaseEntries([embed])
+        }).body();
+
+        expect(body).toContain(
+            '**🎉 Stable**\n\n- Now stable at 1.0.0.\n\n**💥 Breaking**\n\n- Dropped the `legacy` preset.'
+        );
+    });
+
     it('lists a change made in more than one package once, under the packages it touched', () => {
         const body = notes();
 
@@ -342,7 +384,7 @@ describe('ReleaseNotes', () => {
             '### `@seedcord/core`\n\n<sub>0.6.0 → 0.7.0</sub>\n\n**💥 Breaking**\n\n- Renamed `routeId` to `origin`.'
         );
         expect(body).toContain(
-            '## 👥 Shared changes\n\n#### ✨ Added `dispatchId` to every bus key. ([#311](url))\n\n`core` `gateway`'
+            '## 👥 Shared changes\n\n**✨ Minor**\n\n- Added `dispatchId` to every bus key. ([#311](url))\n\n    `core` `gateway`'
         );
         expect(body.match(/Added `dispatchId`/g)).toHaveLength(1);
     });
@@ -432,7 +474,7 @@ describe('ReleaseNotes', () => {
         );
     });
 
-    it('turns a commit link that carries a short sha into the bare sha', () => {
+    it('turns a commit link that has a short sha into the bare sha', () => {
         const linked = {
             name: '@seedcord/utils',
             version: '0.8.12',

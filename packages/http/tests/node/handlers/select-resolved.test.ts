@@ -1,7 +1,10 @@
 import { Collection } from '@discordjs/collection';
-import { DispatchContext, CustomId } from '@seedcord/core';
-import { describe, expect, it } from 'vitest';
+import { CustomId } from '@seedcord/core';
+import { DispatchContext } from '@seedcord/core/internal';
+import { HostReader } from '@seedcord/types/internal';
+import { describe, expect, it } from 'vite-plus/test';
 
+import { httpReader } from '#handlers/httpReader';
 import {
     ChannelMenuHandler,
     MentionableMenuHandler,
@@ -10,6 +13,7 @@ import {
     UserMenuHandler
 } from '#handlers/interaction/components/SelectMenuHandler';
 import { ChannelMenuRoute, MentionableMenuRoute, RoleMenuRoute, StringMenuRoute, UserMenuRoute } from '#src/index';
+import { built } from '#tests/helpers/built';
 
 import type { Core } from '#interfaces/Core';
 import type {
@@ -25,16 +29,16 @@ import type {
     APIUser
 } from 'discord-api-types/v10';
 
-const dispatch = new DispatchContext('test:probe');
+const dispatch = new DispatchContext('slash', 'probe');
 
 const AssignId = new CustomId('assign').str('roleId');
 
 // justified: reading resolved data never reaches core
-const core = {} as unknown as Core;
+const core = { [HostReader]: httpReader } as unknown as Core;
 
 const ada: APIUser = { id: 'u1', username: 'ada', discriminator: '0', global_name: 'ada', avatar: null };
 
-// justified: each fixture carries only the fields the assertions read
+// justified: each fixture has only the fields the assertions read
 const boss = { nick: 'boss', roles: [], permissions: '0' } as unknown as APIInteractionDataResolvedGuildMember;
 const mods = { id: 'r1', name: 'mods' } as unknown as APIRole;
 const general = { id: 'c1', name: 'general', type: 0, permissions: '0' } as APIInteractionDataResolvedChannel;
@@ -73,7 +77,7 @@ describe('picked ids', () => {
             component_type: 3,
             values: ['red', 'blue']
         });
-        await new Assign(event, core, dispatch).execute();
+        await built(Assign, event, core, dispatch).execute();
 
         expect(values).toEqual(['red', 'blue']);
     });
@@ -97,14 +101,14 @@ describe('a payload carrying no values key', () => {
             component_type: 5,
             resolved: { users: { u1: ada } }
         });
-        await new Assign(event, core, dispatch).execute();
+        await built(Assign, event, core, dispatch).execute();
 
         expect(values).toEqual([]);
         expect(users).toEqual(new Collection());
     });
 });
 
-// discord omits resolved when a menu resolved nothing, which discord.js guards against too
+// discord omits resolved for an empty menu, which discord.js guards against too
 describe('a payload carrying no resolved key', () => {
     it('reads every user menu member as an empty collection', async () => {
         let users: unknown;
@@ -123,7 +127,7 @@ describe('a payload carrying no resolved key', () => {
             component_type: 5,
             values: []
         });
-        await new Assign(event, core, dispatch).execute();
+        await built(Assign, event, core, dispatch).execute();
 
         expect(users).toEqual(new Collection());
         expect(members).toEqual(new Collection());
@@ -144,7 +148,7 @@ describe('a payload carrying no resolved key', () => {
             component_type: 6,
             values: []
         });
-        await new Grant(event, core, dispatch).execute();
+        await built(Grant, event, core, dispatch).execute();
 
         expect(roles).toEqual(new Collection());
     });
@@ -164,7 +168,7 @@ describe('a payload carrying no resolved key', () => {
             component_type: 8,
             values: []
         });
-        await new LogTarget(event, core, dispatch).execute();
+        await built(LogTarget, event, core, dispatch).execute();
 
         expect(channels).toEqual(new Collection());
     });
@@ -184,7 +188,7 @@ describe('a payload carrying no resolved key', () => {
             component_type: 7,
             values: []
         });
-        await new Invite(event, core, dispatch).execute();
+        await built(Invite, event, core, dispatch).execute();
 
         expect(picked).toEqual([new Collection(), new Collection(), new Collection()]);
     });
@@ -209,13 +213,13 @@ describe('user select', () => {
             values: ['u1'],
             resolved: { users: { u1: ada }, members: { u1: boss } }
         });
-        await new Assign(event, core, dispatch).execute();
+        await built(Assign, event, core, dispatch).execute();
 
         expect(users).toEqual(new Collection([['u1', ada]]));
         expect(members).toEqual(new Collection([['u1', boss]]));
     });
 
-    it('returns an empty collection when the guild resolved no member', async () => {
+    it('returns an empty collection when the guild resolved zero members', async () => {
         let members: unknown;
 
         @UserMenuRoute(AssignId)
@@ -231,7 +235,7 @@ describe('user select', () => {
             values: ['u1'],
             resolved: { users: { u1: ada } }
         });
-        await new Assign(event, core, dispatch).execute();
+        await built(Assign, event, core, dispatch).execute();
 
         expect(members).toEqual(new Collection());
     });
@@ -254,7 +258,7 @@ describe('role and channel selects', () => {
             values: ['r1'],
             resolved: { roles: { r1: mods } }
         });
-        await new Assign(event, core, dispatch).execute();
+        await built(Assign, event, core, dispatch).execute();
 
         expect(roles).toEqual(new Collection([['r1', mods]]));
     });
@@ -275,7 +279,7 @@ describe('role and channel selects', () => {
             values: ['c1'],
             resolved: { channels: { c1: general } }
         });
-        await new Assign(event, core, dispatch).execute();
+        await built(Assign, event, core, dispatch).execute();
 
         expect(channels).toEqual(new Collection([['c1', general]]));
     });
@@ -302,7 +306,7 @@ describe('mentionable select', () => {
             values: ['u1', 'r1'],
             resolved: { users: { u1: ada }, members: { u1: boss }, roles: { r1: mods } }
         });
-        await new Assign(event, core, dispatch).execute();
+        await built(Assign, event, core, dispatch).execute();
 
         expect(users).toEqual(new Collection([['u1', ada]]));
         expect(members).toEqual(new Collection([['u1', boss]]));

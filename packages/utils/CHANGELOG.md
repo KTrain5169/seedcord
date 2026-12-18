@@ -1,5 +1,110 @@
 # @seedcord/utils
 
+## 1.0.0-rc.0
+
+### 🩹 Patch
+
+- Fixed the return type of `keepDefined()`, which still allowed `null` and `undefined` in each value it returns. ([`6e8d144`](https://github.com/seedcord/seedcord/commit/6e8d14470743632b7924ca295f4d20812920d0fd))
+- `@seedcord/core`, `@seedcord/http`, `seedcord`, and the OAuth and Linked Roles plugins import more internals from here. ([`60cc94f`](https://github.com/seedcord/seedcord/commit/60cc94f80437b47c19c4f9ecb58d4b50d4e5c195))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/errors` 0.25.1 → 1.0.0-rc.0
+- `@seedcord/types` 0.25.1 → 1.0.0-rc.0
+
+## 0.10.1
+
+### 🩹 Patch
+
+- Updated the license year to 2027 and added credits to the README. ([`4a1637a`](https://github.com/seedcord/seedcord/commit/4a1637a132fa7559cb0582437af284e60dfabf7b))
+- Fixed a crash in seedcord's error reporting when your code throws a value without `toString`, like `Object.create(null)`. ([#491](https://github.com/seedcord/seedcord/pull/491))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/types` 0.17.0 → 0.18.0
+- `@seedcord/errors` 0.16.1 → 0.17.0
+
+## 0.10.0
+
+### 💥 Breaking
+
+- Removed `fyShuffle` and `capitalize` because `es-toolkit` already ships both. Use its `shuffle` and `capitalize`, which behave the same. ([`59dd26a`](https://github.com/seedcord/seedcord/commit/59dd26aa7f9d11a59140715d3377a07f12ae1a5f))
+
+### ✨ Minor
+
+- `ValidDuration` now takes the literal as a type argument, like `ValidDuration<TText>`, and rejects a literal that `parseDuration` would return `null` for, like `'0s'` or `'1.5h'`. ([#434](https://github.com/seedcord/seedcord/pull/434), thanks [@camdzic](https://github.com/camdzic))
+- `importFiles` and `readFiles` now take a `filter` option. If `filter` returns `false` for a file, that file is never imported or read. ([#464](https://github.com/seedcord/seedcord/pull/464))
+- `readFiles` and `importFiles` now give each file a `pathInDir`, its path inside the folder you passed, like `nested/faq.md`. ([#464](https://github.com/seedcord/seedcord/pull/464))
+
+### 🩹 Patch
+
+- Added `readEmojiFolder` and its helpers. `seedcord emojis` reads your emojis folder with them. ([#474](https://github.com/seedcord/seedcord/pull/474))
+- `@seedcord/core` and `@seedcord/plugin-oauth` now read `discordErrorOf` from here. ([`9c7fb58`](https://github.com/seedcord/seedcord/commit/9c7fb583b077c0e7bddaabd07969597b250b3517))
+- Reworded error messages, CLI output, and TSDoc in plainer English. ([#449](https://github.com/seedcord/seedcord/pull/449))
+- Replaced hand-written types and helpers with the ones from `type-fest` and `es-toolkit`. ([#453](https://github.com/seedcord/seedcord/pull/453))
+- Fixed `seedcord dev` on Windows not restarting when you save `package.json`, a lockfile, or a `tsconfig` file. ([#469](https://github.com/seedcord/seedcord/pull/469))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/errors` 0.16.0-next.1 → 0.16.0
+- `@seedcord/types` 0.17.0-next.1 → 0.17.0
+
+## 0.9.2
+
+### 🩹 Patch
+
+- `@seedcord/core` now reads `fileUrl` from here. ([#444](https://github.com/seedcord/seedcord/pull/444))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/types` 0.16.1 → 0.16.2
+- `@seedcord/errors` 0.15.0 → 0.15.1
+
+## 0.9.1
+
+### 🩹 Patch
+
+- Fixed `node dist/index.js` crashing with `Cannot read properties of undefined (reading 'root')` when your code reads `import.meta.dirname`. It now throws `CoreBuiltModuleRanDirectly`, which tells you to run `dist/index.mjs`. ([`c5ba606`](https://github.com/seedcord/seedcord/commit/c5ba60619473410e2ee65801a830f290fae6d71d))
+- Fixed the edge logger losing a `Date` passed to a log call, and spreading a class instance's fields into the top level. Both now go in `args`. ([#426](https://github.com/seedcord/seedcord/pull/426))
+- Fixed the `type-fest` types in the published declarations failing to resolve, since each package listed `type-fest` only as a dev dependency. ([`50db882`](https://github.com/seedcord/seedcord/commit/50db8827aca008f874bf60e5796a696c894056cc))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/errors` 0.15.0-next.3 → 0.15.0
+- `@seedcord/types` 0.16.0-next.1 → 0.16.0
+
+## 0.9.0
+
+### 💥 Breaking
+
+- Requires Node 24.22.1+ on 24.x or Node 26.12.1+ for the October 2026 security fixes. ([`cc7930b`](https://github.com/seedcord/seedcord/commit/cc7930b810b17be66cff49c6cd793b199ef752a3))
+- A relative folder path in the bot config, a plugin's `dir`, Kysely's migrations folder, and a folder passed to `importFiles` now resolve against `root` from `seedcord.config.ts`. With `root: './src'`, write `interactions: { path: './handlers' }` where you wrote `'./src/handlers'`. Outside `seedcord dev` and the built output, like in a test or a `tsx` run, a relative path now throws `CoreDirectoryRootUnknown` while an absolute path like `resolve(import.meta.dirname, './handlers')` works as before. ([#382](https://github.com/seedcord/seedcord/pull/382))
+- A mistake in your own code or command line now throws `SeedcordTypeError`, like two handlers on one route or a bad CLI flag. A zero `Cooldown` and other numbers out of range get `SeedcordRangeError`. An env var with a bad value is reported as a plain `SeedcordError`. ([#397](https://github.com/seedcord/seedcord/pull/397))
+- Error codes that cover the same failure are now merged, like the five match-arm codes into `MatchArmMissing`, and the codes of removed features, like `CliBootstrapWriteFailed`, are gone. Many of the rest have a new number, and some old numbers now belong to a different code. Match on the `SeedcordErrorCode` member and never on the raw number. ([#397](https://github.com/seedcord/seedcord/pull/397))
+- `importFiles`, and with it every handler, command, subscriber, service and migration folder, now loads `.tsx`, `.mts`, `.jsx` and `.mjs` files as well as `.ts` and `.js`. A stray `.mjs` file left in a handler folder starts loading too. `seedcord build` writes each one as a `.js` file and throws `CoreDuplicateName` for two files that would build to the same one, like `Roll.ts` and `Roll.tsx`. ([#410](https://github.com/seedcord/seedcord/pull/410))
+- Under `seedcord dev` and in a built bot, `importFiles` now throws `CorePathOutsideRoot` for a folder outside `root`. `importFiles` and `readFiles` throw `CoreDirectorySkipped` for a folder that `seedcord build` leaves out of the bot, like `./locales/.cache`, and `seedcord codegen`, `build` and `commands` run the same checks on the folders in your config. ([#410](https://github.com/seedcord/seedcord/pull/410))
+- `@seedcord/utils/node` is gone, and its `traverseDirectory` is now `importFiles` from `@seedcord/utils` (#410). It takes only the folder and returns files for a `for await` loop, sorted by path. A plugin that wrote `await traverseDirectory(dir, (fullPath, relativePath, imported) => {})` should now write `for await (const { fullPath, relativePath, imported } of importFiles(dir)) {}`. ([#358](https://github.com/seedcord/seedcord/pull/358))
+- `importFiles` now skips dotfiles, dot-folders, `node_modules`, `outDir` and the logs folder, the same way a built bot does. That covers handler, command and service folders, the command scan in `seedcord codegen` and `commands`, and hot reload in `seedcord dev`. Move a handler out of a folder like `.drafts/` to keep it loading. ([#359](https://github.com/seedcord/seedcord/pull/359))
+
+### ✨ Minor
+
+- Added `files` to `seedcord.config.ts`, like `files: ['./locales']` or `files: ['../assets']` beside `root`, for the folders a built bot reads through `readFiles`. `seedcord build` bundles non-code files from only those folders, binary files included, and `readFiles` throws `CoreDirectoryNotListed` for a folder `files` leaves out. A listed folder that is missing, is a file, or sits outside the folder that holds `seedcord.config.ts` throws `CliListedFolderUnusable`. ([#410](https://github.com/seedcord/seedcord/pull/410))
+- Added `readFiles` for bots and plugins that read json, markdown, images, or other non-code files from a folder that `files` in `seedcord.config.ts` lists, in dev and in a built bot alike. Each file comes back as a `Buffer`, and `bytes.toString()` turns a text file into a string. `@seedcord/gateway` and `@seedcord/http` now export `readFiles` and `importFiles` too (#410). ([#358](https://github.com/seedcord/seedcord/pull/358))
+
+### 🩹 Patch
+
+- `seedcord dev` now reads `{"do":"restart"}`, `{"do":"disconnect"}`, and `{"do":"quit"}` lines from stdin when it runs without a terminal. ([#418](https://github.com/seedcord/seedcord/pull/418))
+- Handler, middleware, command, subscriber, and service folders now load their files sorted by path. ([#358](https://github.com/seedcord/seedcord/pull/358))
+- Fixed `formatFilePath` printing backslashes on Windows. It now prints `./src/bot.ts` where it printed `.\src\bot.ts`. ([#401](https://github.com/seedcord/seedcord/pull/401))
+- Fixed `roundToDenomination` rounding 1949 up to `2K` and printing `1undefined` for a value after the last suffix. Now 1949 gives `1.9K`, for example. ([#384](https://github.com/seedcord/seedcord/pull/384), thanks [@dumbramkrishna](https://github.com/dumbramkrishna))
+- Fixed `filterCirculars` printing a child that two fields share as `[Circular]`. Both fields now show that child's contents, in `decycle` and `json` mode. ([#378](https://github.com/seedcord/seedcord/pull/378), thanks [@lunaradev1](https://github.com/lunaradev1))
+- Fixed `importFiles` and `readFiles` showing a file outside the working directory as a long relative path, like `../../../../bot/handlers/Roll.js`. They now show its full path, `/bot/handlers/Roll.js` for example. ([#407](https://github.com/seedcord/seedcord/pull/407))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/errors` 0.14.0-next.0 → 0.14.0
+- `@seedcord/types` 0.15.0-next.0 → 0.15.0
+
 ## 0.8.17
 
 ### 🩹 Patch

@@ -1,12 +1,12 @@
-import { BRAND } from './palette';
+import { BRAND_COLORS } from '@seedcord/brand';
 
-// the light theme takes the darker value of each pair, since it renders on cream
+// the light theme takes the darker value of each pair since it renders on cream
 const HUES = {
-    ground: { dark: BRAND.seedDark, light: BRAND.pith },
+    ground: { dark: BRAND_COLORS.seedDark, light: BRAND_COLORS.pith },
     text: { dark: '#f4f0df', light: '#3a4233' },
     comment: { dark: '#7d8675', light: '#8a9079' },
     linen: { dark: '#ecebd9', light: '#4a5142' },
-    rind: { dark: BRAND.rind, light: '#3f7d2e' },
+    rind: { dark: BRAND_COLORS.rind, light: '#3f7d2e' },
     teal: { dark: '#5fb3ab', light: '#2f7b76' },
     amber: { dark: '#e3b552', light: '#a8781a' },
     coral: { dark: '#ea8568', light: '#bf5a3c' },
@@ -34,6 +34,7 @@ interface BrandPalette {
     property: string;
     operator: string;
     punctuation: string;
+    placeholder: string;
 }
 
 interface BrandThemeSetting {
@@ -81,7 +82,11 @@ function buildSettings(p: BrandPalette): BrandThemeSetting[] {
             settings: { foreground: p.keyword }
         },
         { scope: ['keyword.operator'], settings: { foreground: p.operator } },
-        { scope: ['entity.name.type', 'support.type'], settings: { foreground: p.type, fontStyle: 'italic' } },
+        {
+            // the ts grammar scopes the class in `new Foo()` as a function call
+            scope: ['entity.name.type', 'support.type', 'new.expr meta.function-call entity.name.function'],
+            settings: { foreground: p.type, fontStyle: 'italic' }
+        },
         {
             scope: [
                 'entity.name.class',
@@ -119,14 +124,33 @@ function buildSettings(p: BrandPalette): BrandThemeSetting[] {
             ],
             settings: { foreground: p.punctuation }
         },
+        ...typePositionSettings(p),
+        ...grammarSettings(p)
+    ];
+}
+
+// everything written in a type reads italic, like the type names around it
+function typePositionSettings(p: BrandPalette): BrandThemeSetting[] {
+    return [
+        { scope: ['meta.type.tuple meta.brace.square'], settings: { foreground: p.type, fontStyle: 'italic' } },
+        { scope: ['meta.type.tuple entity.name.label'], settings: { foreground: p.fg, fontStyle: 'italic' } },
+        { scope: ['meta.type variable.other'], settings: { foreground: p.type, fontStyle: 'italic' } },
+        { scope: ['meta.type string'], settings: { foreground: p.string, fontStyle: 'italic' } },
         {
-            scope: ['meta.type.tuple meta.brace.square'],
-            settings: { foreground: p.type, fontStyle: 'italic' }
-        },
-        {
-            scope: ['meta.type variable.other'],
-            settings: { foreground: p.type, fontStyle: 'italic' }
+            scope: ['meta.type constant.numeric', 'meta.type constant.language'],
+            settings: { foreground: p.number, fontStyle: 'italic' }
         }
+    ];
+}
+
+// overrides for langs that look weird with the rules above
+function grammarSettings(p: BrandPalette): BrandThemeSetting[] {
+    return [
+        { scope: ['meta.mustache.hbs'], settings: { foreground: p.placeholder } },
+        { scope: ['meta.mustache.hbs variable.other'], settings: { foreground: p.placeholder, fontStyle: 'italic' } },
+        // the fluent grammar scopes message keys as support.class and variant brackets as support.function
+        { scope: ['source.ftl support.class'], settings: { foreground: p.type, fontStyle: '' } },
+        { scope: ['source.ftl support.function'], settings: { foreground: p.fn, fontStyle: '' } }
     ];
 }
 
@@ -145,7 +169,8 @@ function palette(mode: ThemeMode): BrandPalette {
         variable: HUES.linen[mode],
         property: HUES.tan[mode],
         operator: HUES.clay[mode],
-        punctuation: HUES.husk[mode]
+        punctuation: HUES.husk[mode],
+        placeholder: HUES.amber[mode]
     };
 }
 

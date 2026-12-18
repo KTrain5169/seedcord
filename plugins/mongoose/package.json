@@ -1,30 +1,32 @@
 {
     "name": "@seedcord/plugin-mongoose",
-    "type": "module",
-    "version": "0.5.4",
+    "version": "0.9.1-rc.0",
     "description": "Connect a seedcord bot to MongoDB with Mongoose",
     "keywords": [
+        "database",
         "discord-bot",
-        "seedcord",
-        "plugin",
-        "mongoose",
         "mongodb",
-        "database"
+        "mongoose",
+        "plugin",
+        "seedcord"
     ],
-    "engines": {
-        "node": ">=24.11",
-        "bun": ">=1.4.2"
-    },
+    "homepage": "https://seedcord.org",
+    "bugs": "https://github.com/seedcord/seedcord/issues",
+    "license": "Apache-2.0",
+    "author": "Dhruv <materwelondhruv@gmail.com> (https://materwelon.dev)",
     "repository": {
         "type": "git",
         "url": "https://github.com/seedcord/seedcord.git",
         "directory": "plugins/mongoose"
     },
-    "homepage": "https://seedcord.org",
-    "bugs": "https://github.com/seedcord/seedcord/issues",
-    "license": "Apache-2.0",
-    "author": "Dhruv <materwelondhruv@gmail.com> (https://materwelon.dev)",
     "funding": "https://github.com/sponsors/materwelonDhruv",
+    "files": [
+        "dist",
+        "package.json",
+        "README.md",
+        "LICENSE"
+    ],
+    "type": "module",
     "types": "./dist/index.d.mts",
     "exports": {
         ".": {
@@ -34,51 +36,49 @@
             }
         }
     },
-    "files": [
-        "dist",
-        "package.json",
-        "README.md",
-        "LICENSE"
-    ],
-    "scripts": {
-        "build": "tsdown",
-        "clean": "rm -rf dist",
-        "lint": "eslint '**/*.{ts,tsx}' --cache --no-error-on-unmatched-pattern",
-        "lint:fix": "eslint '**/*.{ts,tsx}' --fix --cache --no-error-on-unmatched-pattern",
-        "fmt": "prettier --write '**/*.{ts,tsx,json,md}' --cache --no-error-on-unmatched-pattern",
-        "fmt:check": "prettier --check '**/*.{ts,tsx,json,md}' --cache --no-error-on-unmatched-pattern",
-        "tc": "tsgo --noEmit",
-        "test": "vitest run",
-        "test:watch": "vitest dev",
-        "coverage": "vitest run --coverage"
+    "publishConfig": {
+        "access": "public",
+        "provenance": true
     },
-    "peerDependencies": {
-        "@seedcord/core": "workspace:>=0.2.0 <1.0.0",
-        "envapt": "catalog:peer",
-        "mongoose": "catalog:peer",
-        "typescript": "catalog:consumerTypes"
+    "scripts": {
+        "build": "vp pack",
+        "clean": "rm -rf dist",
+        "lint": "eslint '**/*.{ts,tsx}' --max-warnings=0 --cache --no-error-on-unmatched-pattern",
+        "lint:fix": "eslint '**/*.{ts,tsx}' --fix --max-warnings=0 --cache --no-error-on-unmatched-pattern",
+        "tc": "tsgo --noEmit",
+        "test": "vp test run",
+        "test:watch": "vp test dev",
+        "coverage": "vp test run --coverage"
     },
     "dependencies": {
         "@seedcord/errors": "workspace:^",
         "@seedcord/logger": "workspace:^",
         "@seedcord/types": "workspace:^",
         "@seedcord/utils": "workspace:^",
-        "reflect-metadata": "catalog:deps"
+        "reflect-metadata": "catalog:deps",
+        "type-fest": "catalog:deps"
     },
     "devDependencies": {
         "@seedcord/core": "workspace:^",
         "@seedcord/eslint-config": "workspace:^",
         "@seedcord/gateway": "workspace:^",
         "@seedcord/http": "workspace:^",
+        "@seedcord/plugin-utils": "workspace:^",
+        "@seedcord/prose": "workspace:^",
         "@seedcord/tsconfig": "workspace:^",
         "@seedcord/tsdown-config": "workspace:^",
-        "@seedcord/vitest-config": "workspace:^",
+        "@seedcord/vite-config": "workspace:^",
+        "envapt": "catalog:peer",
+        "mongoose": "catalog:peer"
+    },
+    "peerDependencies": {
+        "@seedcord/core": "workspace:^1.0.0-rc.0",
         "envapt": "catalog:peer",
         "mongoose": "catalog:peer",
-        "type-fest": "catalog:deps"
+        "typescript": "catalog:consumerTypes"
     },
-    "publishConfig": {
-        "access": "public",
-        "provenance": true
+    "engines": {
+        "bun": ">=1.4.2",
+        "node": "^24.22.1 || >=26.12.1"
     }
 }

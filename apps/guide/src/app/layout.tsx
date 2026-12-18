@@ -1,6 +1,15 @@
+import { BRAND_COLORS } from '@seedcord/brand';
 import { APPLE_ICON_SIZE, FAVICON_SIZE } from '@seedcord/ui/MaterwelonFavicon';
-import { BRAND } from '@seedcord/ui/palette';
-import { AgentLinks, GUIDE, MotionProvider, ThemeProvider, cn, seedcordJsonLd } from '@seedcord/ui';
+import {
+    AgentLinks,
+    GUIDE,
+    MotionProvider,
+    SkipLink,
+    ThemeProvider,
+    TooltipProvider,
+    cn,
+    seedcordJsonLd
+} from '@seedcord/ui';
 import { Space_Grotesk } from 'next/font/google';
 
 import './globals.css';
@@ -20,7 +29,7 @@ export const metadata: Metadata = {
     title: { default: SITE_NAME, template: '%s · seedcord guide' },
     description: SITE_DESCRIPTION,
     applicationName: SITE_NAME,
-    // next 16.3.8 leaves basePath off icon urls in metadata and off a file-based icon under turbopack
+    // next 16.3.8 doesn't add basePath to icon urls in metadata or to a file-based icon under turbopack
     icons: {
         icon: [{ url: `${GUIDE.path}/icon`, ...ICON }],
         apple: [{ url: `${GUIDE.path}/apple-icon`, ...APPLE_ICON }]
@@ -29,8 +38,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
     themeColor: [
-        { media: '(prefers-color-scheme: light)', color: BRAND.seedDark },
-        { media: '(prefers-color-scheme: dark)', color: BRAND.pith }
+        { media: '(prefers-color-scheme: light)', color: BRAND_COLORS.seedDark },
+        { media: '(prefers-color-scheme: dark)', color: BRAND_COLORS.pith }
     ]
 };
 
@@ -51,16 +60,10 @@ function RootLayout({ children }: RootLayoutProps): ReactNode {
                 <AgentLinks site="guide" />
                 <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
                 <ThemeProvider>
-                    {/* apps/docs repeats this class string, change both */}
-                    <a
-                        href="#main-content"
-                        className={cn(
-                            'fixed top-4 left-6 z-60 -translate-y-20 transform rounded-full bg-(--rind) px-4 py-2 text-sm font-semibold text-black transition focus-visible:translate-y-0'
-                        )}
-                    >
-                        Skip to content
-                    </a>
-                    <MotionProvider>{children}</MotionProvider>
+                    <SkipLink />
+                    <MotionProvider>
+                        <TooltipProvider>{children}</TooltipProvider>
+                    </MotionProvider>
                 </ThemeProvider>
             </body>
         </html>

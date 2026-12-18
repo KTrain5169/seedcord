@@ -1,5 +1,6 @@
 import { SeedcordErrorCode } from '@seedcord/errors';
 import { SeedcordTypeError } from '@seedcord/errors/internal';
+import { decoratorValue } from '@seedcord/plugin-utils';
 
 import type { MongooseServiceRegistrationOptions } from '#src/types/MongooseServiceRegistrationOptions';
 import type { MongooseServiceKeys, MongooseServices } from '#src/types/MongooseServices';
@@ -7,7 +8,11 @@ import type mongoose from 'mongoose';
 import type { Constructor } from 'type-fest';
 
 export const ServiceMetadataKey = Symbol.for('seedcord:mongoose:service');
-export const ModelNameMetadataKey = Symbol.for('seedcord:mongoose:model-name');
+const ModelNameMetadataKey = Symbol.for('seedcord:mongoose:model-name');
+
+export function modelNameOf(Service: { readonly name: string }): string {
+    return decoratorValue(ModelNameMetadataKey, '@RegisterMongooseService', Service);
+}
 
 /**
  * Registers a database service with a typed key.
@@ -15,8 +20,8 @@ export const ModelNameMetadataKey = Symbol.for('seedcord:mongoose:model-name');
  * Associates a service class with a key for dependency injection.
  * The service becomes available via `core.db.services[key]`.
  *
- * The decorated class declares its schema as a `public static schema` member, which the plugin
- * reads to build the model once the connection is open. A class without one is a compile error.
+ * Declare the schema as a `public static schema` member on the decorated class. The plugin reads it
+ * to build the model once the connection is open. A class without one is a compile error.
  *
  * @typeParam TService - The service key type
  * @param key - Service key for registration and type-safe access

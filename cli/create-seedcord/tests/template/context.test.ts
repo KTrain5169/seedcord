@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
+import { PackageManager } from '#cli/PackageManager';
 import { buildContext } from '#template/context';
 import { BOT_TOKEN } from '#tests/token';
 
@@ -27,18 +28,18 @@ const HTTP: ScaffoldAnswers = {
     git: true
 };
 
-const EXTRAS = { developerUsername: 'dhruv', agent: 'pnpm' } as const;
+const EXTRAS = { developerUsername: 'dhruv', manager: new PackageManager('pnpm') };
 
 describe('buildContext on gateway', () => {
     const context = buildContext(GATEWAY, EXTRAS);
 
-    it('names the project after the last part of the directory', () => {
+    it('takes the project name from the last part of the directory', () => {
         expect(context.projectName).toBe('my-bot');
     });
 
     it('points the imports at the gateway package', () => {
         expect(context.isGateway).toBe(true);
-        expect(context.transportPackage).toBe('@seedcord/gateway');
+        expect(context.transport).toBe('@seedcord/gateway');
     });
 
     it('resolves the picked capabilities into intents and partials', () => {
@@ -46,7 +47,7 @@ describe('buildContext on gateway', () => {
         expect(context.partials).toEqual(['Message', 'Channel', 'Reaction']);
     });
 
-    it('sees no message capability behind reactions alone', () => {
+    it('reports hasMessages as false for reactions alone', () => {
         expect(context.hasMessages).toBe(false);
     });
 });
@@ -60,24 +61,24 @@ describe('buildContext on http', () => {
 
     it('points the imports at the http package', () => {
         expect(context.isGateway).toBe(false);
-        expect(context.transportPackage).toBe('@seedcord/http');
+        expect(context.transport).toBe('@seedcord/http');
     });
 
-    it('carries no intents or partials', () => {
+    it('has empty intents and partials', () => {
         expect(context.intents).toEqual([]);
         expect(context.partials).toEqual([]);
         expect(context.hasMessages).toBe(false);
     });
 });
 
-describe('buildContext on a gateway bot that picked nothing', () => {
+describe('buildContext on a bare gateway bot', () => {
     const context = buildContext({ ...GATEWAY, capabilities: [] }, EXTRAS);
 
     it('still writes Guilds', () => {
         expect(context.intents).toEqual(['Guilds']);
     });
 
-    it('sees no message capability', () => {
+    it('reports hasMessages as false', () => {
         expect(context.hasMessages).toBe(false);
     });
 });
@@ -87,13 +88,13 @@ describe('the message capabilities', () => {
         expect(buildContext({ ...GATEWAY, capabilities: [id] }, EXTRAS).hasMessages).toBe(true);
     });
 
-    it.each(['reactions', 'voice', 'polls', 'automod'])('leaves %s out', (id) => {
+    it.each(['reactions', 'voice', 'polls', 'automod'])("doesn't set hasMessages for %s", (id) => {
         expect(buildContext({ ...GATEWAY, capabilities: [id] }, EXTRAS).hasMessages).toBe(false);
     });
 });
 
 describe('buildContext extras', () => {
-    it('carries the developer name and the run command', () => {
+    it('fills in the developer name and the run command', () => {
         const context = buildContext(GATEWAY, EXTRAS);
 
         expect(context.developerUsername).toBe('dhruv');

@@ -1,8 +1,7 @@
 'use client';
 
+import { cn } from 'cn';
 import { useLayoutEffect, useRef } from 'react';
-
-import { cn } from './lib/cn';
 
 import type { ReactElement, ReactNode } from 'react';
 
@@ -13,7 +12,7 @@ export interface NavbarProps {
     center?: ReactNode;
     actions?: ReactNode;
     tabs?: ReactNode;
-    /** Hide the tab row here. Hiding the tabs themselves leaves this row's border behind. */
+    /** Hide the tab row here. If you hide the tabs themselves, this row's border still shows. */
     tabsClassName?: string | undefined;
     className?: string | undefined;
 }
@@ -32,7 +31,7 @@ export function Navbar({ mark, center, actions, tabs, tabsClassName, className }
             if (height > 0) document.documentElement.style.setProperty('--nav-h', `${height}px`);
         };
 
-        // a webfont swapping in reflows these rows without firing a resize
+        // a webfont swapping in reflows these rows without a window resize event
         const observer = new ResizeObserver(measure);
         observer.observe(header);
         measure();

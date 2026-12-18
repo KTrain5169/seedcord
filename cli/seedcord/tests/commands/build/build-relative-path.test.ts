@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vite-plus/test';
 
 import { quickBuildRunner } from './quickBuildRunner';
 import { smoke } from './smoke';
@@ -13,7 +13,7 @@ describe('seedcord build on a bot with relative paths', () => {
     beforeAll(async () => {
         await quickBuildRunner().run(RELATIVE_PATH_BOT);
         output = await smoke('http', process.execPath, [join(RELATIVE_PATH_BOT, 'dist/index.mjs')]);
-    }, 120_000);
+    });
 
     it('loads the handler folder from root in the built bot', () => {
         expect(output).toContain('fixture:handlers-loaded');

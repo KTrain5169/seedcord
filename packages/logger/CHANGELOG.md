@@ -1,5 +1,116 @@
 # @seedcord/logger
 
+## 1.0.0-rc.0
+
+### 🩹 Patch
+
+- Fixed an edge bot that formatted log messages differently from a node bot, like `%d` cutting `3.7` down to `3` or `%o` printing an object as JSON. An edge bot now formats every message through node's `util.format`, the same as a node bot. ([`5dabacf`](https://github.com/seedcord/seedcord/commit/5dabacf13dda49beb1daebb016307ecbdacc5c65))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/errors` 0.25.1 → 1.0.0-rc.0
+- `@seedcord/utils` 0.25.1 → 1.0.0-rc.0
+- `@seedcord/types` 0.25.1 → 1.0.0-rc.0
+
+## 0.8.0
+
+### 💥 Breaking
+
+- The logger now keeps the default console and log file when you set `sinks`, and it keeps the top-level `sinks` when a channel sets its own. Move a console sink from `sinks` to the new `console` key because the type of `sinks` no longer allows one. Move a file sink to `file` to replace the development log file, or pass `false` to either key to turn that default off. ([#491](https://github.com/seedcord/seedcord/pull/491))
+
+### ✨ Minor
+
+- A log sink's `dispose()` can now return a promise, and a node bot waits for it before it exits. `WinstonFileSink` uses this to finish writing its file. ([`a1566f9`](https://github.com/seedcord/seedcord/commit/a1566f96deb0b954caac2e0ce5e0ae03d673e238))
+
+### 🩹 Patch
+
+- Updated the license year to 2027 and added credits to the README. ([`4a1637a`](https://github.com/seedcord/seedcord/commit/4a1637a132fa7559cb0582437af284e60dfabf7b))
+- In development, the console now prints JSON lines in more CI setups, like a Jenkins job, which doesn't set `CI`. It also prints them on a terminal that reports zero columns. ([#496](https://github.com/seedcord/seedcord/pull/496))
+- Fixed a sink added with `installSink` never getting its `dispose()` called. seedcord now calls it when you dispose the handle and when a node bot shuts down. ([`89591ef`](https://github.com/seedcord/seedcord/commit/89591ef6a7663946dae513d0b9da48c76a8eaf6f))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/types` 0.17.0 → 0.18.0
+- `@seedcord/errors` 0.16.1 → 0.17.0
+- `@seedcord/utils` 0.10.0 → 0.10.1
+
+## 0.7.0
+
+### 💥 Breaking
+
+- seedcord doesn't log on a `health` channel anymore. The bot's web server logs on a new `server` channel, so rename any plugin attached under the key `server`. ([#472](https://github.com/seedcord/seedcord/pull/472))
+
+### 🩹 Patch
+
+- Reworded error messages, CLI output, and TSDoc in plainer English. ([#449](https://github.com/seedcord/seedcord/pull/449))
+- Fixed `logger.utils.block()` showing every heading in green. A heading now has the color of its level, like amber for a warning and red for an error. ([#473](https://github.com/seedcord/seedcord/pull/473))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/errors` 0.16.0-next.1 → 0.16.0
+- `@seedcord/utils` 0.10.0-next.1 → 0.10.0
+- `@seedcord/types` 0.17.0-next.1 → 0.17.0
+
+## 0.6.1
+
+### 🩹 Patch
+
+- Fixed an async log sink on an edge bot getting cut off when the request ended, which lost the lines that it was sending to a log service. ([#442](https://github.com/seedcord/seedcord/pull/442))
+- Removed the `node` field from `ILogSink` and the winston sinks, since nothing ever read it. ([#442](https://github.com/seedcord/seedcord/pull/442))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/types` 0.16.1 → 0.16.2
+- `@seedcord/errors` 0.15.0 → 0.15.1
+- `@seedcord/utils` 0.9.1 → 0.9.2
+
+## 0.6.0
+
+### 💥 Breaking
+
+- `Logger.inChannel()` is now `withChannel()`. The new `withLabel()` returns a logger on the same channel with a different label, like one per job a plugin runs. ([`3eecb63`](https://github.com/seedcord/seedcord/commit/3eecb63cf7f8443534469a537f898bd7c9ef9b01))
+
+### 🩹 Patch
+
+- Fixed the edge logger losing a `Date` passed to a log call, and spreading a class instance's fields into the top level. Both now go in `args`. ([#426](https://github.com/seedcord/seedcord/pull/426))
+- Reworded error messages and log lines that joined their parts with the wrong word or read two ways. ([`6f71a86`](https://github.com/seedcord/seedcord/commit/6f71a868e39df8cff3b857688544404113d46596))
+- Fixed `Logger.configure({ level: 'debug' })` on node swapping the winston console for the edge console sink, which printed each log as a multi-line object. A config without `sinks` now falls back to the node console. ([#436](https://github.com/seedcord/seedcord/pull/436))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/errors` 0.15.0-next.3 → 0.15.0
+- `@seedcord/utils` 0.9.1-next.1 → 0.9.1
+- `@seedcord/types` 0.16.0-next.1 → 0.16.0
+
+## 0.5.0
+
+### 💥 Breaking
+
+- Requires Node 24.22.1+ on 24.x or Node 26.12.1+ for the October 2026 security fixes. ([`cc7930b`](https://github.com/seedcord/seedcord/commit/cc7930b810b17be66cff49c6cd793b199ef752a3))
+- seedcord now needs envapt ≥9.2. Run `pnpm add envapt@latest`, then update your own envapt reads with the [v8 to v9 migration guide](https://envapt.materwelon.dev/docs/migration-v8-to-v9/). ([`99e7d64`](https://github.com/seedcord/seedcord/commit/99e7d6400b19af6db55548fd02c41ac1eb9b1737))
+- `WinstonFileSink` now always writes inside the `logs` folder beside `seedcord.config.ts`, and `filename` takes only a file name. Change `filename: 'logs/bot-{date}.log'` to `filename: 'bot-{date}.log'`. A name with a folder in it throws the new `LoggerFileNameHasFolder`. ([#410](https://github.com/seedcord/seedcord/pull/410))
+- `new WinstonConsoleSink()` without a `format` now prints JSON lines unless the bot runs from a terminal in development. It used to print readable columns everywhere. ([#418](https://github.com/seedcord/seedcord/pull/418))
+
+### ✨ Minor
+
+- Added a `json-ansi` format for `WinstonConsoleSink` that keeps ANSI color codes in `message`, so a tool that spawns the bot can render them. A bot in development prints it by default when its output is piped or redirected. ([#418](https://github.com/seedcord/seedcord/pull/418))
+- Added `installNodeConsole()` to `@seedcord/logger/node`. It installs only the node console sink, pretty in development and JSON elsewhere. ([`b3d661a`](https://github.com/seedcord/seedcord/commit/b3d661a9ff02ab15c3b40aaea5dd786c79d9bc9c))
+
+### 🩹 Patch
+
+- Fixed pretty logging for object extras containing circular references or BigInt values. Circular references now appear as `[Circular]`, and BigInt values render as decimal digits. ([#378](https://github.com/seedcord/seedcord/pull/378), thanks [@lunaradev1](https://github.com/lunaradev1))
+- Fixed an `Error` in a JSON log's `extras` coming out as just `{"name":"TypeError"}`. It now carries its `message` and `stack` too. ([`99256de`](https://github.com/seedcord/seedcord/commit/99256de0581810d71fab133090e07f8d2fea48d9))
+- Fixed the JSON log format writing `logger.info('ran %s', 'ping')` with `ran %s` as its message. It now writes `ran ping`, and `extras` holds only the arguments left over after the specifiers. ([`99256de`](https://github.com/seedcord/seedcord/commit/99256de0581810d71fab133090e07f8d2fea48d9))
+- Fixed the extra values in a log call showing in only one of your sinks. With the console and a file sink both on, `logger.info('saved', id, name)` printed `id` and `name` in the first sink to format the line and left them out of the second. ([#391](https://github.com/seedcord/seedcord/pull/391))
+- Fixed a node bot crashing after its stdout closed, for example when you pipe its output into `head`, or spinning a CPU core if it had an `uncaughtException` handler. Console logs now stop once stdout closes, and the bot keeps running. ([#391](https://github.com/seedcord/seedcord/pull/391))
+- Fixed `formatBody` starting with a space, or with a blank line above an error's stack, when the record's message is empty. ([#391](https://github.com/seedcord/seedcord/pull/391))
+
+#### 📦 Seedcord packages
+
+- `@seedcord/errors` 0.14.0-next.0 → 0.14.0
+- `@seedcord/types` 0.15.0-next.0 → 0.15.0
+- `@seedcord/utils` 0.9.0-next.1 → 0.9.0
+
 ## 0.4.4
 
 ### 🩹 Patch

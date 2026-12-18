@@ -1,11 +1,12 @@
 'use client';
 
+import { PRODUCTION_SITES } from '@seedcord/brand';
 import { cn, useTimedToggle } from '@seedcord/ui';
 import { Materwelon } from '@seedcord/ui/Materwelon';
 import { useEffect, useRef, useState } from 'react';
 
 import { linkKind } from '#lib/links';
-import { DISCORD_URL, DOCS_URL, GUIDE_URL, NPM_URL, REPO_URL } from '#lib/site';
+import { DISCORD_URL, GUIDE_URL, NPM_URL, REPO_URL } from '#lib/site';
 
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 
@@ -17,7 +18,7 @@ interface SlashCommandDef {
 
 const COMMANDS: readonly SlashCommandDef[] = [
     { name: 'ping', description: 'measure the reply time' },
-    { name: 'docs', description: 'open the API reference', href: DOCS_URL },
+    { name: 'docs', description: 'open the API reference', href: PRODUCTION_SITES.docs.url },
     { name: 'guide', description: 'open the guide', href: GUIDE_URL },
     { name: 'github', description: 'open the repo', href: REPO_URL },
     { name: 'npm', description: 'open the npm package', href: NPM_URL },
@@ -36,7 +37,7 @@ function isEditable(target: EventTarget | null): boolean {
 function runCommand(command: SlashCommandDef, onReply: (text: string) => void): void {
     if (command.href) {
         if (linkKind(command.href) === 'external') window.open(command.href, '_blank', 'noreferrer');
-        else window.location.assign(command.href);
+        else globalThis.location.assign(command.href);
         return;
     }
     const started = performance.now();
@@ -91,8 +92,8 @@ interface PaletteProps {
     onRun: (command: SlashCommandDef) => void;
 }
 
-// the input stays mounted while closed. removing a focused input mid-keystroke makes chrome
-// collapse the selection to the removal point (the end of body here) and scroll it into view.
+// the palette keeps the input mounted while closed. if a focused input is removed mid-keystroke, Chrome moves the
+// selection to the end of body and scrolls the page there.
 function Palette({ query, selected, onSelect, onChange, onRun }: PaletteProps): ReactNode {
     const inputRef = useRef<HTMLInputElement>(null);
     const open = query !== null;
@@ -102,7 +103,7 @@ function Palette({ query, selected, onSelect, onChange, onRun }: PaletteProps): 
         const input = inputRef.current;
         if (!input) return;
         input.focus();
-        // the input persists across opens, so the caret sits wherever the last session left it
+        // the caret would sit wherever the last session left it because the input persists across opens
         input.setSelectionRange(input.value.length, input.value.length);
     }, [open]);
 
@@ -136,11 +137,13 @@ function Palette({ query, selected, onSelect, onChange, onRun }: PaletteProps): 
             onSelect((selected + step + matches.length) % matches.length);
             return;
         }
-        if (event.key === 'Tab') {
-            event.preventDefault();
-            onChange(`/${matches[selected]?.name ?? ''}`);
-            onSelect(0);
+        if (!(event.key === 'Tab')) {
+            return;
         }
+
+        event.preventDefault();
+        onChange(`/${matches[selected]?.name ?? ''}`);
+        onSelect(0);
     };
 
     const onInput = (value: string): void => {
@@ -153,7 +156,7 @@ function Palette({ query, selected, onSelect, onChange, onRun }: PaletteProps): 
     };
 
     return (
-        <div hidden={!open} className={cn('rule blk-sm pointer-events-auto overflow-hidden rounded-sm bg-(--pith)')}>
+        <div hidden={!open} className={cn('pointer-events-auto blk-sm overflow-hidden rounded-sm bg-(--pith) rule')}>
             {matches.length > 0 && (
                 <CommandOptions matches={matches} selected={selected} onHover={onSelect} onRun={run} />
             )}
@@ -177,7 +180,7 @@ function Palette({ query, selected, onSelect, onChange, onRun }: PaletteProps): 
 function ReplyBubble({ text }: { text: string }): ReactNode {
     return (
         <div
-            className={cn('rule blk-sm pointer-events-auto flex items-center gap-3 rounded-sm bg-(--pith) px-3 py-2.5')}
+            className={cn('pointer-events-auto blk-sm flex items-center gap-3 rounded-sm bg-(--pith) px-3 py-2.5 rule')}
         >
             <Materwelon className={cn('drop-shadow-mark size-8 shrink-0')} />
             <div>
@@ -209,8 +212,8 @@ export function SlashCommand(): ReactNode {
             setQuery('/');
             setSelected(0);
         };
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
+        globalThis.addEventListener('keydown', onKeyDown);
+        return () => globalThis.removeEventListener('keydown', onKeyDown);
     }, []);
 
     const run = (command: SlashCommandDef): void => {

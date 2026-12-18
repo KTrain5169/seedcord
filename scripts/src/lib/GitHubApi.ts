@@ -1,128 +1,188 @@
-const API = 'https://api.github.com';
-// justified: every response cast below matches GitHub's REST schema for this version
-const API_VERSION = '2022-11-28';
+import { RequestError } from '@octokit/request-error';
+import { Octokit } from '@octokit/rest';
+import { HttpStatus } from '@seedcord/utils/internal/http';
+
+import type { RestEndpointMethodTypes } from '@octokit/rest';
+
+type PullRequest = RestEndpointMethodTypes['pulls']['get']['response']['data'];
+type Release = RestEndpointMethodTypes['repos']['getReleaseByTag']['response']['data'];
+type WorkflowRun = RestEndpointMethodTypes['actions']['listWorkflowRuns']['response']['data']['workflow_runs'][number];
+
+interface NewRelease {
+    tag: string;
+    target: string;
+    title: string;
+    body: string;
+}
+
 const PAGE_SIZE = 100;
 
-interface HttpResponse {
-    ok: boolean;
-    status: number;
-    statusText: string;
-    json: () => Promise<unknown>;
-}
-
-interface HttpRequest {
-    method?: string;
-    headers?: Record<string, string>;
-    body?: string;
-}
-
-type HttpFetch = (url: string, init?: HttpRequest) => Promise<HttpResponse>;
-
-interface PullRequestFile {
-    filename: string;
-    status: string;
-}
-
-interface Account {
-    login: string;
-    type: string;
-}
-
-const humanLogin = (account: Account | null | undefined): string | undefined =>
-    account && account.type !== 'Bot' ? account.login : undefined;
-
-const failed = (what: string, response: HttpResponse): Error =>
-    new Error(`${what} failed: ${String(response.status)} ${response.statusText}`);
+// github sends a commit author as {} when it can't link the commit email to an account
+const humanLogin = (account: { login?: string; type?: string } | null | undefined): string | undefined =>
+    account?.type === 'Bot' ? undefined : account?.login;
 
 export class GitHubApi {
-    constructor(
-        private readonly repo: string,
-        private readonly token?: string,
-        private readonly http: HttpFetch = fetch
-    ) {}
+    private readonly octokit: Octokit;
+    private readonly repoRef: { owner: string; repo: string };
 
-    async pullRequestFiles(pull: number): Promise<PullRequestFile[]> {
-        const files: PullRequestFile[] = [];
+    constructor(repo: string, token?: string, http: typeof fetch = fetch) {
+        const [owner, name] = repo.split('/');
+        if (!owner || !name) throw new Error(`GitHubApi needs an "owner/repo", got "${repo}"`);
+        this.repoRef = { owner, repo: name };
+        this.octokit = new Octokit({ auth: token, request: { fetch: http } });
+    }
 
-        for (let page = 1; ; page++) {
-            const path = `/repos/${this.repo}/pulls/${String(pull)}/files?per_page=${String(PAGE_SIZE)}&page=${String(page)}`;
-            const response = await this.send('GET', path);
-            if (!response.ok) throw failed(`listing files on pull request #${String(pull)}`, response);
-
-            const batch = (await response.json()) as PullRequestFile[];
-            files.push(...batch);
-            if (batch.length < PAGE_SIZE) return files;
-        }
+    pullRequestFiles(pull: number): Promise<RestEndpointMethodTypes['pulls']['listFiles']['response']['data']> {
+        return this.octokit.paginate(this.octokit.rest.pulls.listFiles, {
+            ...this.repoRef,
+            pull_number: pull,
+            per_page: PAGE_SIZE
+        });
     }
 
     async fileContents(path: string, ref: string): Promise<string> {
-        const response = await this.send('GET', `/repos/${this.repo}/contents/${encodePath(path)}?ref=${ref}`);
-        if (!response.ok) throw failed(`reading ${path}`, response);
-
-        const { content } = (await response.json()) as { content: string };
-        return Buffer.from(content, 'base64').toString('utf8');
+        const { data } = await this.octokit.rest.repos.getContent({ ...this.repoRef, path, ref });
+        if (Array.isArray(data) || data.type !== 'file') throw new Error(`${path} at ${ref} isn't a file`);
+        return Buffer.from(data.content, 'base64').toString('utf8');
     }
 
     async pullRequestAuthor(pull: number): Promise<string | undefined> {
-        const response = await this.send('GET', `/repos/${this.repo}/pulls/${String(pull)}`);
-        if (!response.ok) throw failed(`reading pull request #${String(pull)}`, response);
-
-        const { user } = (await response.json()) as { user: Account | null };
+        const { user } = await this.pullRequest(pull);
         return humanLogin(user);
     }
 
+    async pullRequest(pull: number): Promise<PullRequest> {
+        const { data } = await this.octokit.rest.pulls.get({ ...this.repoRef, pull_number: pull });
+        return data;
+    }
+
+    async collaboratorRole(login: string): Promise<string> {
+        const { data } = await this.octokit.rest.repos.getCollaboratorPermissionLevel({
+            ...this.repoRef,
+            username: login
+        });
+        return data.role_name;
+    }
+
+    async lastPullRequestRun(workflow: string, sha: string): Promise<WorkflowRun | undefined> {
+        const { data } = await this.octokit.rest.actions.listWorkflowRuns({
+            ...this.repoRef,
+            workflow_id: workflow,
+            head_sha: sha,
+            event: 'pull_request',
+            per_page: 1
+        });
+        return data.workflow_runs[0];
+    }
+
+    async artifactNames(run: number): Promise<string[]> {
+        const { data } = await this.octokit.rest.actions.listWorkflowRunArtifacts({ ...this.repoRef, run_id: run });
+        return data.artifacts.map(({ name }) => name);
+    }
+
+    async requestMissingReviews(pull: number, reviewers: readonly string[]): Promise<void> {
+        const current = await this.pullRequest(pull);
+        if (current.draft === true || current.state !== 'open') return;
+
+        const reviews = await this.octokit.paginate(this.octokit.rest.pulls.listReviews, {
+            ...this.repoRef,
+            pull_number: pull,
+            per_page: PAGE_SIZE
+        });
+        const excluded = new Set(
+            [
+                current.user.login,
+                ...(current.requested_reviewers ?? []).map(({ login }) => login),
+                ...reviews.map(({ user }) => user?.login)
+            ]
+                .filter((login) => login !== undefined)
+                .map((login) => login.toLowerCase())
+        );
+        const pending = reviewers.filter((login) => !excluded.has(login.toLowerCase()));
+        if (pending.length === 0) return;
+
+        await this.octokit.rest.pulls.requestReviewers({ ...this.repoRef, pull_number: pull, reviewers: pending });
+    }
+
     async pullRequestCommitAuthors(pull: number): Promise<string[]> {
-        const authors: string[] = [];
-
-        for (let page = 1; ; page++) {
-            const path = `/repos/${this.repo}/pulls/${String(pull)}/commits?per_page=${String(PAGE_SIZE)}&page=${String(page)}`;
-            const response = await this.send('GET', path);
-            if (!response.ok) throw failed(`listing commits on pull request #${String(pull)}`, response);
-
-            const batch = (await response.json()) as { author: Account | null }[];
-            authors.push(...batch.map((one) => humanLogin(one.author)).filter((login) => login !== undefined));
-            if (batch.length < PAGE_SIZE) return authors;
-        }
+        const commits = await this.octokit.paginate(this.octokit.rest.pulls.listCommits, {
+            ...this.repoRef,
+            pull_number: pull,
+            per_page: PAGE_SIZE
+        });
+        return commits.map(({ author }) => humanLogin(author)).filter((login) => login !== undefined);
     }
 
     async labels(issue: number): Promise<string[]> {
-        const response = await this.send('GET', `/repos/${this.repo}/issues/${String(issue)}/labels`);
-        if (!response.ok) throw failed(`listing labels on #${String(issue)}`, response);
-
-        const found = (await response.json()) as { name: string }[];
-        return found.map(({ name }) => name);
+        const labels = await this.octokit.paginate(this.octokit.rest.issues.listLabelsOnIssue, {
+            ...this.repoRef,
+            issue_number: issue,
+            per_page: PAGE_SIZE
+        });
+        return labels.map(({ name }) => name);
     }
 
     async addLabels(issue: number, labels: string[]): Promise<void> {
-        const response = await this.send('POST', `/repos/${this.repo}/issues/${String(issue)}/labels`, { labels });
-        if (!response.ok) throw failed(`adding ${labels.join(', ')} to #${String(issue)}`, response);
+        await this.octokit.rest.issues.addLabels({ ...this.repoRef, issue_number: issue, labels });
+    }
+
+    // each deployment's newest status holds the url from the job's environment block
+    async deploymentUrls(environment: string): Promise<{ id: number; url: string | undefined }[]> {
+        const deployments = await this.octokit.paginate(this.octokit.rest.repos.listDeployments, {
+            ...this.repoRef,
+            environment,
+            per_page: PAGE_SIZE
+        });
+        return Promise.all(
+            deployments.map(async ({ id }) => {
+                const { data } = await this.octokit.rest.repos.listDeploymentStatuses({
+                    ...this.repoRef,
+                    deployment_id: id,
+                    per_page: 1
+                });
+                return { id, url: data[0]?.environment_url };
+            })
+        );
+    }
+
+    async deleteDeployment(id: number): Promise<void> {
+        // github refuses to delete a deployment that is still active
+        await this.octokit.rest.repos.createDeploymentStatus({ ...this.repoRef, deployment_id: id, state: 'inactive' });
+        await this.octokit.rest.repos.deleteDeployment({ ...this.repoRef, deployment_id: id });
+    }
+
+    // creating the release also creates its tag on target
+    async publishRelease({ tag, target, title, body }: NewRelease): Promise<void> {
+        const existing = await this.releaseByTag(tag);
+        if (existing === undefined) {
+            await this.octokit.rest.repos.createRelease({
+                ...this.repoRef,
+                tag_name: tag,
+                target_commitish: target,
+                name: title,
+                body
+            });
+            return;
+        }
+        if (existing.target_commitish === target) return;
+
+        throw new Error(
+            `${tag} already has a release on ${existing.target_commitish}. Delete it, then rerun the job to release ${target}.`
+        );
+    }
+
+    // returns undefined for a draft because github only finds a published release by its tag
+    private async releaseByTag(tag: string): Promise<Release | undefined> {
+        try {
+            const { data } = await this.octokit.rest.repos.getReleaseByTag({ ...this.repoRef, tag });
+            return data;
+        } catch (error: unknown) {
+            if (error instanceof RequestError && error.status === HttpStatus.NotFound) return undefined;
+            throw error;
+        }
     }
 
     async removeLabel(issue: number, label: string): Promise<void> {
-        const path = `/repos/${this.repo}/issues/${String(issue)}/labels/${encodeURIComponent(label)}`;
-        const response = await this.send('DELETE', path);
-        if (!response.ok) throw failed(`removing ${label} from #${String(issue)}`, response);
+        await this.octokit.rest.issues.removeLabel({ ...this.repoRef, issue_number: issue, name: label });
     }
-
-    private send(method: string, path: string, body?: unknown): Promise<HttpResponse> {
-        const sends = body !== undefined;
-
-        return this.http(`${API}${path}`, {
-            method,
-            headers: {
-                ...(this.token !== undefined && { authorization: `Bearer ${this.token}` }),
-                accept: 'application/vnd.github+json',
-                'x-github-api-version': API_VERSION,
-                ...(sends && { 'content-type': 'application/json' })
-            },
-            ...(sends && { body: JSON.stringify(body) })
-        });
-    }
-}
-
-function encodePath(path: string): string {
-    return path
-        .split('/')
-        .map((segment) => encodeURIComponent(segment))
-        .join('/');
 }

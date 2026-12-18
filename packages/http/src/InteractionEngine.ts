@@ -1,0 +1,100 @@
+import { waitUntil } from '@seedcord/core';
+import { PublishDefault, SignedRequests } from '@seedcord/core/internal';
+import { paint } from '@seedcord/errors';
+import { Logger } from '@seedcord/logger';
+import { asError } from '@seedcord/utils/internal';
+import { HttpStatus } from '@seedcord/utils/internal/http';
+import { InteractionResponseType, InteractionType } from 'discord-api-types/v10';
+
+import { dispatchInteraction } from './dispatch/dispatchInteraction';
+import { resolve } from './dispatch/resolve';
+
+import type { InteractionMiddlewareConstructor } from '#handlers/constructors';
+import type { Core } from '#interfaces/Core';
+import type { Routes } from './dispatch/resolve';
+import type { MiddlewareRegistry, SignedRead } from '@seedcord/core/internal';
+import type { APIInteraction } from 'discord-api-types/v10';
+import type { ExtractStrict } from 'type-fest';
+
+// widened so the raw payload's number field compares without an unsafe enum comparison
+const PING: number = InteractionType.Ping;
+
+type Rejection = ExtractStrict<SignedRead, { kind: 'rejected' }>['outcome'];
+type Outcome = Rejection | 'not-post' | 'ping' | 'replay' | 'dispatched';
+type Answer = readonly [Response, Outcome];
+
+// discord only POSTs interactions and the plugins have already passed on anything else
+export function rejectNonPost(request: Request): Response | undefined {
+    if (request.method === 'POST') return undefined;
+    return new Response(null, { status: HttpStatus.NotFound });
+}
+
+function hasInteractionType(payload: unknown): payload is { type: number } {
+    return typeof payload === 'object' && payload !== null && 'type' in payload && typeof payload.type === 'number';
+}
+
+export class InteractionEngine {
+    private readonly signed: SignedRequests;
+    private readonly logger = new Logger('Engine', { channel: 'bot' });
+
+    constructor(
+        private readonly core: Core,
+        private readonly routes: Routes,
+        private readonly middlewares: MiddlewareRegistry<InteractionMiddlewareConstructor>,
+        publicKey: string
+    ) {
+        this.signed = new SignedRequests(publicKey);
+    }
+
+    public async handle(request: Request): Promise<Response> {
+        const [response, outcome] = await this.respond(request);
+        this.logger.trace(`${paint.sky.bold(request.method)} ${outcome} ${paint.amber(String(response.status))}`);
+        return response;
+    }
+
+    private async respond(request: Request): Promise<Answer> {
+        const notPost = rejectNonPost(request);
+        if (notPost) return [notPost, 'not-post'];
+
+        const read = await this.signed.read(request);
+        if (read.kind === 'rejected') return [read.response, read.outcome];
+
+        const { payload } = read;
+        if (!hasInteractionType(payload)) return [new Response(null, { status: HttpStatus.BadRequest }), 'bad-body'];
+
+        // discord resends the same signed ping while verifying an endpoint, and a 401 there reads as a broken endpoint
+        if (payload.type === PING) {
+            return [Response.json({ type: InteractionResponseType.Pong }), 'ping'];
+        }
+
+        if (!read.claim()) {
+            return [new Response(null, { status: HttpStatus.Unauthorized }), 'replay'];
+        }
+
+        // justified: the payload is signed by Discord, and the type field anchors the discriminated union
+        this.dispatch(payload as APIInteraction);
+
+        return [new Response(null, { status: HttpStatus.Accepted }), 'dispatched'];
+    }
+
+    private dispatch(interaction: APIInteraction): void {
+        try {
+            this.core.bus[PublishDefault]('anyInteraction', { interaction });
+            const resolved = resolve(this.routes, interaction);
+            if (resolved) {
+                const run = dispatchInteraction({ resolved, core: this.core, middlewares: this.middlewares });
+                // waitUntil alone would report the failure as an unknownException without this interaction's id
+                waitUntil(run.catch((caught: unknown) => this.rootFault(caught, interaction.id)));
+            }
+        } catch (caught) {
+            // handle() has to return the 202 either way or discord fails the interaction
+            this.rootFault(caught, interaction.id);
+        }
+    }
+
+    private rootFault(caught: unknown, interactionId: string): void {
+        const error = asError(caught);
+        this.logger.error('dispatch failed past the boundary', error);
+        this.core.bus[PublishDefault]('unhandledInteractionError', { error, interactionId });
+    }
+}

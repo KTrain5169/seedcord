@@ -1,17 +1,34 @@
 {
     "title": "Plugins",
     "root": true,
+    "closed": ["Mongoose", "Kysely", "Tasks", "i18n", "OAuth", "Linked Roles", "OpenTelemetry"],
     "pages": [
         "index",
         "typing",
         "lifecycle",
+        "---i18n---",
+        "i18n",
+        "i18n-commands",
+        "---Tasks---",
+        "tasks",
+        "tasks-scheduling",
+        "tasks-control",
+        "---OAuth---",
+        "oauth",
+        "oauth-calls",
+        "---Linked Roles---",
+        "linked-roles",
+        "linked-roles-updates",
         "---Mongoose---",
         "mongoose",
         "mongoose-services",
-        "---Kysely and Postgres---",
+        "---Kysely---",
         "kysely",
         "kysely-schema",
         "kysely-services",
-        "kysely-migrations"
+        "kysely-migrations",
+        "---OpenTelemetry---",
+        "otel",
+        "otel-signals"
     ]
 }

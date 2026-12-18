@@ -1,21 +1,10 @@
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi } from 'vite-plus/test';
 
-import { eventsOf } from '#bot/Bot';
 import { Seedcord } from '#src/Seedcord';
+import { dispatcherOf } from '#tests/utils/dispatcherOf';
 import { seedcordPath } from '#tests/utils/source-path';
 import { testConfig } from '#tests/utils/test-config';
 import { it } from '#tests/utils/test-env';
-
-interface PrivateEventDispatcher {
-    init(): Promise<void>;
-    onHmr(event: unknown): Promise<void>;
-    processEvent(eventName: string, args: unknown[]): Promise<void>;
-}
-
-// justified: processEvent and onHmr are private on the dispatcher
-function dispatcherOf(instance: Seedcord): PrivateEventDispatcher {
-    return eventsOf(instance.bot) as unknown as PrivateEventDispatcher;
-}
 
 const EVENTS_DIR = 'events';
 const MIDDLEWARES_DIR = 'event-mw';
@@ -68,7 +57,7 @@ describe('the event middleware registry', () => {
         vi.clearAllMocks();
     });
 
-    it('runs the rest of the chain when a reload drops a middleware mid-dispatch', async ({ testEnv }) => {
+    it('runs the rest of the chain when a reload removes a middleware mid-dispatch', async ({ testEnv }) => {
         const ran: string[] = [];
         const parked = deferred();
         const started = deferred();
@@ -92,7 +81,7 @@ describe('the event middleware registry', () => {
         const dispatching = events.processEvent('messageCreate', [{ reply: vi.fn() }]);
         await started.promise;
 
-        // the reload drops Parks while its execute() is still awaiting
+        // the reload removes Parks while its execute() is still awaiting
         await testEnv.createFile(`${MIDDLEWARES_DIR}/Parks.ts`, 'export const gone = true;');
         await events.onHmr({ file: parksPath, type: 'update' });
 

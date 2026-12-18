@@ -1,6 +1,6 @@
 import { CustomId, RequireBotPermissions } from '@seedcord/core';
 import { PermissionFlagsBits } from 'discord-api-types/v10';
-import { expectTypeOf } from 'vitest';
+import { expectTypeOf } from 'vite-plus/test';
 
 import { AutocompleteHandler } from '#handlers/interaction/AutocompleteHandler';
 import { ButtonHandler } from '#handlers/interaction/components/ButtonHandler';
@@ -13,9 +13,10 @@ import {
     UserMenuHandler
 } from '#handlers/interaction/components/SelectMenuHandler';
 import { UserContextMenuHandler, MessageContextMenuHandler } from '#handlers/interaction/ContextMenuHandler';
+import { InteractionMiddleware } from '#handlers/interaction/InteractionMiddleware';
 import { SlashHandler } from '#handlers/interaction/SlashHandler';
 
-import type { AnyHandlerCtor, FitAll } from '#src/gates/matching';
+import type { AnyHandlerCtor, FitAll } from '@seedcord/core/internal';
 import type { Constructor } from 'type-fest';
 
 declare module '@seedcord/core' {
@@ -30,7 +31,7 @@ const ProbeId = new CustomId('httpkindprobe').str('x');
 const guildScoped = RequireBotPermissions([PermissionFlagsBits.BanMembers], { in: 'guild' });
 
 type Mismatch<Got extends string> =
-    `gate 'RequireBotPermissions' requires a gateway (guild permissions) handler, and this handler is ${Got}`;
+    `gate 'RequireBotPermissions' needs a handler of kind gateway (guild permissions), but this handler's kind is ${Got}`;
 
 type LabelOf<TCtor extends AnyHandlerCtor> =
     FitAll<TCtor, [typeof guildScoped]>[0] extends Constructor<[infer Message]> ? Message : never;
@@ -101,6 +102,12 @@ class ProbeAutocomplete extends AutocompleteHandler<'httpkindprobe'> {
     }
 }
 
+class ProbeMiddleware extends InteractionMiddleware {
+    async execute(): Promise<void> {
+        await Promise.resolve();
+    }
+}
+
 // compile-only. tc is the assertion.
 function typeChecks(): void {
     expectTypeOf<LabelOf<typeof ProbeSlash>>().toEqualTypeOf<Mismatch<'Slash'>>();
@@ -114,6 +121,7 @@ function typeChecks(): void {
     expectTypeOf<LabelOf<typeof ProbeButton>>().toEqualTypeOf<Mismatch<'Button'>>();
     expectTypeOf<LabelOf<typeof ProbeModal>>().toEqualTypeOf<Mismatch<'Modal'>>();
     expectTypeOf<LabelOf<typeof ProbeAutocomplete>>().toEqualTypeOf<Mismatch<'autocomplete'>>();
+    expectTypeOf<LabelOf<typeof ProbeMiddleware>>().toEqualTypeOf<Mismatch<'middleware'>>();
 }
 
 // no-unused-vars does not count a name used only in a type position
@@ -131,5 +139,6 @@ void [
     ProbeMentionableSelect,
     ProbeButton,
     ProbeModal,
-    ProbeAutocomplete
+    ProbeAutocomplete,
+    ProbeMiddleware
 ];

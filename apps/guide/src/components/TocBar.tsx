@@ -79,7 +79,7 @@ function useReadProgress(target: RefObject<HTMLElement | null>): void {
         write();
         window.addEventListener('scroll', schedule, { passive: true });
         window.addEventListener('resize', schedule, { passive: true });
-        // this bar outlives a route change and arriving at scroll 0 fires no scroll event
+        // this bar outlives a route change, and arriving at scroll 0 doesn't send a scroll event
         const grew = new ResizeObserver(schedule);
         grew.observe(document.documentElement);
         return () => {
@@ -148,11 +148,11 @@ export function TocBar({ items, activeIds, currentId, pageTitle, className }: To
             if (heldFocus) triggerRef.current?.focus();
         };
 
-        window.addEventListener('pointerdown', onPointerDown);
-        window.addEventListener('keydown', onKeyDown);
+        globalThis.addEventListener('pointerdown', onPointerDown);
+        globalThis.addEventListener('keydown', onKeyDown);
         return () => {
-            window.removeEventListener('pointerdown', onPointerDown);
-            window.removeEventListener('keydown', onKeyDown);
+            globalThis.removeEventListener('pointerdown', onPointerDown);
+            globalThis.removeEventListener('keydown', onKeyDown);
         };
     }, [open]);
 
@@ -160,7 +160,7 @@ export function TocBar({ items, activeIds, currentId, pageTitle, className }: To
         <div ref={ref} className={cn(className)}>
             <Disclosure open={open} onOpenChange={setOpen} className={cn(barClassName, open && barOpenClassName)}>
                 <DisclosureTrigger ref={triggerRef} className={cn(triggerHeight, 'gap-2 px-4 text-sm md:px-6')}>
-                    {/* the visible label names a heading and never this control */}
+                    {/* screen readers hear this before the heading the visible label shows */}
                     <span className={cn('sr-only')}>On this page: </span>
                     <LabelSwap
                         active={open}

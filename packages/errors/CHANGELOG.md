@@ -1,5 +1,139 @@
 # @seedcord/errors
 
+## 1.0.0-rc.0
+
+### 💥 Major (breaking)
+
+- Renamed `CorePluginAroundDispatchThrew` and `CorePluginAroundDispatchNext` to `CorePluginAroundThrew` and `CorePluginAroundNext`. ([#502](https://github.com/seedcord/seedcord/pull/502))
+- Removed the `CoreBusEmitUnavailable` code because `core.bus` no longer has an `emit` method that throws it. ([#505](https://github.com/seedcord/seedcord/pull/505))
+- Renamed `CorePluginKvOutsideAttach` to `CorePluginOutsideAttach` because `this.around()` now throws it too, like `this.kv`, on a plugin that `attach()` didn't build. ([#502](https://github.com/seedcord/seedcord/pull/502))
+
+### ✨ Minor
+
+- Added the `CoreRestRouteUnavailable` error code for the `aroundRest` hook. ([#502](https://github.com/seedcord/seedcord/pull/502))
+
+### 🩹 Patch
+
+- `CliTunnelNotVerified` now also covers a webhook events URL that Discord rejected. ([#501](https://github.com/seedcord/seedcord/pull/501))
+
+## 0.17.1
+
+### 🩹 Patch
+
+- Added `CliYarnPnp`, the error code that the CLI throws when Yarn runs it under Plug'n'Play. ([#499](https://github.com/seedcord/seedcord/pull/499))
+
+## 0.17.0
+
+### ✨ Minor
+
+- Added the error codes that `seedcord dev` and `seedcord build` throw for a bot's web pages. ([#481](https://github.com/seedcord/seedcord/pull/481))
+- Added the error codes seedcord raises when a plugin's `aroundDispatch` hook throws or misuses `next()`. ([#488](https://github.com/seedcord/seedcord/pull/488))
+- Added `CorePluginOfNotContributed`, `CorePluginOfOtherPlugin`, and `CorePluginKeyUnattached`. Removed `CoreControllerPathMissing`. ([#484](https://github.com/seedcord/seedcord/pull/484))
+- Added the error code that `seedcord dev` throws without a terminal when you change preload code. ([#492](https://github.com/seedcord/seedcord/pull/492))
+- Added the error codes that a kv collection throws when it can't read a stored record, gets a ttl that JSON can't store, or runs out of retries in `update()`. Also added the one that `D1Driver` throws for a table name it can't use. ([#490](https://github.com/seedcord/seedcord/pull/490), thanks [@camdzic](https://github.com/camdzic))
+
+### 🩹 Patch
+
+- Updated the license year to 2027 and added credits to the README. ([`4a1637a`](https://github.com/seedcord/seedcord/commit/4a1637a132fa7559cb0582437af284e60dfabf7b))
+
+## 0.16.1
+
+### 🩹 Patch
+
+- Added the error codes that `@seedcord/plugin-linked-roles` throws. ([#477](https://github.com/seedcord/seedcord/pull/477))
+
+## 0.16.0
+
+### 💥 Breaking
+
+- `SeedcordErrorCode.CliDeployNeedsYes` is now `CliNeedsYes` and `CliCommandsNotDeleted` is now `CliSomeFailed`, because `seedcord emojis` throws both too. Their numbers are still 3133 and 3135. ([#474](https://github.com/seedcord/seedcord/pull/474))
+- Renamed `GateInvalidCooldownDuration` to `InvalidDuration` because `Cooldown` and `@seedcord/plugin-tasks` throw it for the same bad duration. The code is still 1701. ([#434](https://github.com/seedcord/seedcord/pull/434), thanks [@camdzic](https://github.com/camdzic))
+- `PluginServicesNotReady` is now `PluginNotReady`, since it also covers `connection` and reads after `dispose()`. Update any code that checks for the old name. ([#465](https://github.com/seedcord/seedcord/pull/465))
+- Removed `PluginKyselyBootstrapFailed` because `@seedcord/plugin-kysely` no longer creates databases. ([#465](https://github.com/seedcord/seedcord/pull/465))
+
+### ✨ Minor
+
+- Added the error codes that `seedcord emojis` throws. ([#474](https://github.com/seedcord/seedcord/pull/474))
+- Added `CorePluginMemberReserved`, `CorePluginMemberThrew`, and `CorePluginAttachedTwice` for a plugin's `dispatchMembers`, and `CliHostContractMismatch` for a CLI that can't load your transport's version. ([#456](https://github.com/seedcord/seedcord/pull/456))
+- Added the `PluginI18n` error codes that `@seedcord/plugin-i18n` throws. ([#464](https://github.com/seedcord/seedcord/pull/464))
+- Added the `PluginTasks` error codes that `@seedcord/plugin-tasks` throws. ([#434](https://github.com/seedcord/seedcord/pull/434), thanks [@camdzic](https://github.com/camdzic))
+
+### 🩹 Patch
+
+- `@seedcord/core` now reads `BOT_TOKEN_KEYS` from here, and a missing or invalid token's error lists both `DISCORD_BOT_TOKEN` and `BOT_TOKEN`. ([`fa309a1`](https://github.com/seedcord/seedcord/commit/fa309a101b75c102a50fd189ad05e9cda52b934c))
+- `PluginConnectionFailed` now includes the driver's error, like `connect ECONNREFUSED 127.0.0.1:5432`, and the option to check. ([#465](https://github.com/seedcord/seedcord/pull/465))
+- Reworded error messages, CLI output, and TSDoc in plainer English. ([#449](https://github.com/seedcord/seedcord/pull/449))
+- Added the error codes that `@seedcord/plugin-oauth` throws. ([#473](https://github.com/seedcord/seedcord/pull/473))
+- The missing `@WebhookUrl` error now says it also takes a function that returns the URL. ([#468](https://github.com/seedcord/seedcord/pull/468))
+
+## 0.15.1
+
+### 🩹 Patch
+
+- Fixed `set()` and `update()` on a kv collection throwing a raw `TypeError` for a record with a circular reference. They now throw a **SeedcordTypeError** with `CoreKvUnserializable` that says which key it was. ([`1a2fb98`](https://github.com/seedcord/seedcord/commit/1a2fb984ea72f5f10c9b255eec503c3cd763be5c))
+
+## 0.15.0
+
+### 💥 Breaking
+
+- Read an event middleware's event name from `this.route` now, in place of `this.eventName`. Event handlers and interaction middleware now have `this.route` too, the same as interaction handlers. ([#437](https://github.com/seedcord/seedcord/pull/437))
+- `config.store` is now `config.kv`, and your handlers and plugins read it through `core.kv` and `this.kv`. Leave it out to keep everything in memory, or pass a `KeyvDriver`, an `UnstorageDriver`, or your own driver. Import `buildKey` from your transport package, and rename any plugin attached as `kv`. ([#429](https://github.com/seedcord/seedcord/pull/429))
+- `SeedcordErrorCode.MatchArmMissing` is now `MatchCaseMissing`, with the same number. Rename it wherever you check for it. ([`6f6cc3a`](https://github.com/seedcord/seedcord/commit/6f6cc3a4948b97969d7d42067543c4cac924eccb))
+- A permission check on a bot whose own member isn't cached now throws `CoreBotMemberMissing`, where it used to refuse as if every permission were missing. `RequireBotPermissions` without `in: 'guild'` no longer compiles on an event handler, where it used to refuse every event. ([#432](https://github.com/seedcord/seedcord/pull/432))
+
+### ✨ Minor
+
+- Plugins can now define `codegen()`, and `seedcord codegen` writes what it returns into `seedcord-gen.ts`. A plugin reads that back with `Generated<typeof ThePlugin>`, keyed by its `static readonly id`. ([#426](https://github.com/seedcord/seedcord/pull/426))
+- Added `seedcord ask "<question>"`, which searches the guide from a terminal, even outside a project. It takes a question, a pasted error, or an error code like `3116`, and prints the matching pages with their links. ([#440](https://github.com/seedcord/seedcord/pull/440))
+- Added `seedcord make`, which writes new files from the Handlebars templates in your `templates` folder or in an installed plugin. It asks for each value the templates read. Your own helpers go under `make.helpers` in `seedcord.config.ts`. ([#425](https://github.com/seedcord/seedcord/pull/425))
+
+### 🩹 Patch
+
+- Fixed `node dist/index.js` crashing with `Cannot read properties of undefined (reading 'root')` when your code reads `import.meta.dirname`. It now throws `CoreBuiltModuleRanDirectly`, which tells you to run `dist/index.mjs`. ([`c5ba606`](https://github.com/seedcord/seedcord/commit/c5ba60619473410e2ee65801a830f290fae6d71d))
+- Reworded error messages and log lines that joined their parts with the wrong word or read two ways. ([`6f71a86`](https://github.com/seedcord/seedcord/commit/6f71a868e39df8cff3b857688544404113d46596))
+
+## 0.14.0
+
+### 💥 Breaking
+
+- Requires Node 24.22.1+ on 24.x or Node 26.12.1+ for the October 2026 security fixes. ([`cc7930b`](https://github.com/seedcord/seedcord/commit/cc7930b810b17be66cff49c6cd793b199ef752a3))
+- `seedcord build` now bundles the bot with Vite and empties `outDir` before it writes. It throws `CliBuildOutDirNotEmpty` when `outDir` holds anything other than an earlier `seedcord build`, like the `dist` an older version wrote. Delete that folder once after you upgrade. ([#359](https://github.com/seedcord/seedcord/pull/359))
+- `seedcord build` and `codegen` now load the config and the bot through Vite, and `seedcord dev` now loads its config that way too. A `.tsx` command file now compiles with the `jsx` setting in your tsconfig. A `#` in any file or folder path in the project, like `~/code/C#/bot` or `handlers/a#b.ts`, now stops the CLI with `CliPathHasHash`, because Vite cuts a path at its first `#`. ([#365](https://github.com/seedcord/seedcord/pull/365))
+- A `seedcord` command now throws `CliNotProjectInstall` when it runs from an install other than the project's own, like a global `seedcord dev`, and `CliDependencyMissing` when the project has no `seedcord`. Run it through a script in your `package.json` instead. A global `seedcord dev` used to print the bot's logs raw under the TUI, since the bot and the CLI loaded separate copies of seedcord. ([#405](https://github.com/seedcord/seedcord/pull/405))
+- `seedcord commands --clean` is now `seedcord commands clean`, with `--guilds` for `--guild` and `--yes` for `--apply`, and `--purge` moved to `seedcord commands purge`. With flags, `clean` lists what it would delete until you pass `--yes`, however many guilds the bot is in. With no flags in a terminal it opens a wizard, and a bare `seedcord commands` asks whether to deploy, list, clean or purge. ([#396](https://github.com/seedcord/seedcord/pull/396))
+- The command scan in `seedcord codegen`, `dev`, `build` and `commands` now throws `CorePathUnreadable` on any folder under your commands path it can't read. It used to skip a subfolder with a warning. A class with `@RegisterCommand` whose component is not a command now throws the new `CliCommandNotACommand`. ([#396](https://github.com/seedcord/seedcord/pull/396))
+- A relative folder path in the bot config, a plugin's `dir`, Kysely's migrations folder, and a folder passed to `importFiles` now resolve against `root` from `seedcord.config.ts`. With `root: './src'`, write `interactions: { path: './handlers' }` where you wrote `'./src/handlers'`. Outside `seedcord dev` and the built output, like in a test or a `tsx` run, a relative path now throws `CoreDirectoryRootUnknown` while an absolute path like `resolve(import.meta.dirname, './handlers')` works as before. ([#382](https://github.com/seedcord/seedcord/pull/382))
+- A mistake in your own code or command line now throws `SeedcordTypeError`, like two handlers on one route or a bad CLI flag. A zero `Cooldown` and other numbers out of range get `SeedcordRangeError`. An env var with a bad value is reported as a plain `SeedcordError`. ([#397](https://github.com/seedcord/seedcord/pull/397))
+- Error codes that cover the same failure are now merged, like the five match-arm codes into `MatchArmMissing`, and the codes of removed features, like `CliBootstrapWriteFailed`, are gone. Many of the rest have a new number, and some old numbers now belong to a different code. Match on the `SeedcordErrorCode` member and never on the raw number. ([#397](https://github.com/seedcord/seedcord/pull/397))
+- `WinstonFileSink` now always writes inside the `logs` folder beside `seedcord.config.ts`, and `filename` takes only a file name. Change `filename: 'logs/bot-{date}.log'` to `filename: 'bot-{date}.log'`. A name with a folder in it throws the new `LoggerFileNameHasFolder`. ([#410](https://github.com/seedcord/seedcord/pull/410))
+
+### ✨ Minor
+
+- `seedcord build` now bundles an edge bot into `.cloudflare/output` for `cf deploy --prebuilt`, with the public key and command ids it reads from Discord written in. It then starts the worker once in workerd and stops with workerd's error when the worker fails to load. Every command in your code has to be deployed first, and an edge bot's config can't set `build.outDir` or `build.start`. ([#374](https://github.com/seedcord/seedcord/pull/374))
+- A `cloudflare.config.ts` beside `seedcord.config.ts` now makes the bot an edge bot. It needs `cf` and `@cloudflare/vite-plugin` installed, Node compat on, and `"customConditions": ["workerd"]` in its tsconfig, and the CLI loads it under Cloudflare's `workerd` conditions with `env` from `cloudflare:workers` filled from your local env files. A stray `cloudflare.config.ts` or `workerd` condition in a node bot stops the CLI with an error that points at it. ([#365](https://github.com/seedcord/seedcord/pull/365))
+- Added `files` to `seedcord.config.ts`, like `files: ['./locales']` or `files: ['../assets']` beside `root`, for the folders a built bot reads through `readFiles`. `seedcord build` bundles non-code files from only those folders, binary files included, and `readFiles` throws `CoreDirectoryNotListed` for a folder `files` leaves out. A listed folder that is missing, is a file, or sits outside the folder that holds `seedcord.config.ts` throws `CliListedFolderUnusable`. ([#410](https://github.com/seedcord/seedcord/pull/410))
+- Added `vitePlugins` to `seedcord.config.ts`. `seedcord dev`, `build`, `codegen` and `commands` run the Vite plugins it returns on your bot's code, like `vitePlugins: () => [yaml()]` with `@rollup/plugin-yaml` for a command that imports a `.yaml` file. A plugin that throws stops the CLI with `CoreVitePluginThrew`, and one that rewrites Vite's `seedcord` environment away throws `CliViteEnvironmentMissing` (#406). ([#402](https://github.com/seedcord/seedcord/pull/402))
+- `seedcord codegen --check` now throws `CliCodegenOutOfDate` when `seedcord-gen.d.ts` is stale, naming the file and the command that rewrites it. ([#361](https://github.com/seedcord/seedcord/pull/361))
+- Fixed `seedcord commands clean` exiting with code 0 when some of its deletes failed. It now warns about each one, then throws the new `CliCommandsNotDeleted`. ([#396](https://github.com/seedcord/seedcord/pull/396))
+- Added `seedcord commands deploy` to replace the commands in each scope your code targets, after it shows what each one gains and loses. It asks first, or needs `--yes` outside a terminal, and it skips a scope whose commands match the last deploy and whose names match Discord's unless you pass `--force`. An edge bot that gained a command needs `seedcord build` again to pick up its id. ([#396](https://github.com/seedcord/seedcord/pull/396))
+- Added `seedcord commands purge` to delete every command globally with `--global`, in the guilds you pass with `--guilds`, or in every guild the bot is in with `--all-guilds`. It lists what it would delete until you pass `--yes`. With no flags in a terminal, it opens a wizard. ([#396](https://github.com/seedcord/seedcord/pull/396))
+- When `seedcord.config.ts` has two or more missing or invalid fields, the CLI now lists all of them in one `CliProblems` error, like a config with no `instance` and a `tunnel` of `'yes'`. `seedcord codegen` does the same for command files whose constructors throw, like `ban.ts` and `roll.ts` in one run. ([#361](https://github.com/seedcord/seedcord/pull/361))
+- `@seedcord/core` now throws `CoreCommandGlobalDeployFailed` when Discord refuses the global commands, with Discord's error as its cause. ([#396](https://github.com/seedcord/seedcord/pull/396))
+- `seedcord dev` now throws `CliDevAlreadyRunning` when another dev session runs a bot on the same Discord application, like two bot folders that read the same token. Two sessions on one application used to overwrite each other's commands and interactions endpoint. ([#411](https://github.com/seedcord/seedcord/pull/411))
+- Error messages now show paths relative to the folder you run seedcord from, with forward slashes on Windows too. Run from `/home/you/bot`, a folder at `/home/you/bot/src/handlers` would show as `src/handlers`, for example. ([#361](https://github.com/seedcord/seedcord/pull/361))
+- Added edge bots for Cloudflare Workers, made with `new Seedcord(config)` from `@seedcord/http` through the `workerd` export condition and able to take plugins like a node bot. An edge bot reads its public key, command ids and emoji ids from the worker `seedcord build` wrote, and throws `CoreEdgeUnbuilt` on its first POST when built some other way. Removed `createSeedcord`, the `Manifest` type, and the `@seedcord/http/edge` and `@seedcord/http/manifest` subpaths. ([#363](https://github.com/seedcord/seedcord/pull/363))
+- The node `Seedcord` now has `fetch(request)` for mounting the bot on a route in your own server, like a Hono app. Set `port: false` to turn off the built-in server. `fetch` rejects with `CoreFetchBeforeStart` until `start()` is called, and answers 503 once shutdown begins or `start()` fails. ([#364](https://github.com/seedcord/seedcord/pull/364))
+- A node http bot now fails to start with `PortInUse` when another process already listens on its `port`. On macOS, outside a `seedcord dev` quick tunnel, the bot starts anyway if that process listens on `127.0.0.1` only. ([#391](https://github.com/seedcord/seedcord/pull/391))
+- `attach` now throws `CorePluginScopeMismatch` when a plugin's transport or runtime differs from the bot's, even when a cast or plain JS gets past the types. A plugin that narrows either one, like `Plugin<{ runtime: 'server' }>`, now has to pass the same value to `super()`, for example `super(host, { runtime: 'server' })`. ([#363](https://github.com/seedcord/seedcord/pull/363))
+
+### 🩹 Patch
+
+- Fixed a plugin attached during startup, like from a startup task, never running its `init()`. `attach` now throws `CorePluginAfterInit` once startup begins. ([#363](https://github.com/seedcord/seedcord/pull/363))
+- A failed step in `create-seedcord` now prints the command that failed in bold and its output in color under its row, with stack frames left out. Pass `--verbose` to show them. ([#400](https://github.com/seedcord/seedcord/pull/400))
+- Fixed a guild command deploy that Discord refused with a 401 telling you to check the guild id. The error now shows Discord's reason and tells you to check `DISCORD_BOT_TOKEN`. ([`ad9dd9b`](https://github.com/seedcord/seedcord/commit/ad9dd9b9001d1e9f567c1508b5add7cc10b6b7d2))
+- Fixed the token check accepting a bot token whose first part holds no application id. A bot now throws `ConfigInvalidEnv` for it at startup, and `create-seedcord` asks for the token again. ([#411](https://github.com/seedcord/seedcord/pull/411))
+- Fixed the token check rejecting tokens of apps made before October 2015, which have 17-digit application ids. ([#411](https://github.com/seedcord/seedcord/pull/411))
+
 ## 0.13.0
 
 ### 💥 Breaking

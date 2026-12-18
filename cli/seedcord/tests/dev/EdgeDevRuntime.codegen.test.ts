@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 import { CodegenRunner } from '#commands/codegen/CodegenRunner';
 import { quietSteps } from '#core/output/quietSteps';
@@ -19,7 +19,7 @@ describe('EdgeDevRuntime codegen', () => {
         await using project = await edgeProject();
         const { projectDir } = project;
         await editFile(join(projectDir, 'src/bot.ts'), (text) =>
-            text.replace('commands: { path: null }', "commands: { path: './commands' }")
+            text.replace('bot: { interactions:', "bot: { commands: { path: './commands' }, interactions:")
         );
         await mkdir(join(projectDir, 'src/commands'));
         const names = join(projectDir, 'src/names.ts');
@@ -45,19 +45,17 @@ describe('EdgeDevRuntime codegen', () => {
             },
             { timeout: 20_000, interval: 500 }
         );
-    }, 120_000);
+    });
 
     it('prompts for a saved command and deploys it once the session says so', async () => {
         await using project = await edgeProject();
         const { projectDir } = project;
         const discord = await fakeDiscordApi();
         await editFile(join(projectDir, 'src/bot.ts'), (text) =>
-            text
-                .replace(
-                    'bot: { interactions:',
-                    `bot: { restOptions: { api: '${discord.api}' }, commands: { path: './commands' }, interactions:`
-                )
-                .replace(', commands: { path: null }', '')
+            text.replace(
+                'bot: { interactions:',
+                `bot: { restOptions: { api: '${discord.api}' }, commands: { path: './commands' }, interactions:`
+            )
         );
         await mkdir(join(projectDir, 'src/commands'));
         const command = join(projectDir, 'src/commands/Wave.ts');
@@ -76,5 +74,5 @@ describe('EdgeDevRuntime codegen', () => {
         await vi.waitFor(() => {
             expect(discord.deployedNames).toEqual([['wave'], ['salute']]);
         });
-    }, 120_000);
+    });
 });

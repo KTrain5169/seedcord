@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'vite-plus/test';
 
 import { DmOnly, GuildOnly, OwnerOnly } from '#gates/catalog/access';
 import { NotInDm, NotInGuild, NotOwner } from '#notices/index';
@@ -7,13 +7,13 @@ import type { GateContextBase } from '#gates/Gate';
 import type { CoreBase } from '#interfaces/CoreBase';
 
 function ownerCtx(userId: string | null, ownerIds: string[]): GateContextBase {
-    // the gate reads only core.config.ownerIds and userId, so a minimal cast stands in
+    // a minimal cast stands in because the gate reads only core.config.ownerIds and userId
     const core = { config: { ownerIds } } as unknown as CoreBase;
     return { core, userId } as unknown as GateContextBase;
 }
 
 function guildCtx(inGuild: boolean): GateContextBase {
-    // the gate reads only guildId, so a minimal cast stands in
+    // a minimal cast stands in because the gate reads only guildId
     return { guildId: inGuild ? 'g1' : null } as unknown as GateContextBase;
 }
 
@@ -39,26 +39,15 @@ describe('OwnerOnly', () => {
         await expect(OwnerOnly().check(ownerCtx('u2', []))).rejects.toBeInstanceOf(NotOwner);
     });
 
-    it('refuses with NotOwner when the context carries no user id', async () => {
+    it('refuses with NotOwner when the context has a null user id', async () => {
         await expect(OwnerOnly().check(ownerCtx(null, ['o1']))).rejects.toBeInstanceOf(NotOwner);
     });
 
-    it('throws the override notice when given one', async () => {
-        const custom = new NotOwner('nope');
-        await expect(OwnerOnly({ notice: custom }).check(ownerCtx('u2', ['o1']))).rejects.toBe(custom);
-    });
-
-    it('rewords the refusal with the message override and keeps the or summary', async () => {
-        let caught: unknown;
-        await OwnerOnly({ message: 'Admins only.' })
-            .check(ownerCtx('u2', ['o1']))
-            .catch((error: unknown) => {
-                caught = error;
-            });
-        expect(caught).toBeInstanceOf(NotOwner);
-        expect((caught as NotOwner).message).toBe('Admins only.');
-        // a custom message is a whole sentence and would read wrong as a bullet in the or list
-        expect((caught as NotOwner).summary).toBe(new NotOwner().summary);
+    it('refuses with the notice class it was given', async () => {
+        class AdminsOnly extends NotOwner {}
+        await expect(OwnerOnly({ notice: AdminsOnly }).check(ownerCtx('u2', ['o1']))).rejects.toBeInstanceOf(
+            AdminsOnly
+        );
     });
 });
 

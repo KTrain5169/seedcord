@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vite-plus/test';
 
 import { Bus, busLoggerOf } from '#subscribers/Bus';
 import { PublishDefault } from '#subscribers/publishDefault';
@@ -56,7 +56,6 @@ describe('Bus listener isolation', () => {
         const error = vi.spyOn(busLoggerOf(bus), 'error');
         const thrown = new Error('listener blew up');
 
-        // eslint-disable-next-line @typescript-eslint/no-misused-promises -- the void position is what this pins
         bus.on('unknownException', async () => {
             await Promise.resolve();
             throw thrown;

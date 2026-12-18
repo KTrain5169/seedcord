@@ -1,6 +1,6 @@
 import { MotionProvider } from '@seedcord/ui';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { TocBar } from '#components/TocBar';
 
@@ -35,18 +35,18 @@ function click(element: HTMLElement): void {
 
 function pressEscape(): void {
     act(() => {
-        fireEvent.keyDown(window, { key: 'Escape' });
+        fireEvent.keyDown(globalThis.window, { key: 'Escape' });
     });
 }
 
 describe('TocBar', () => {
-    it('names the heading you are in', () => {
+    it('shows the heading you are in', () => {
         renderBar();
 
         expect(trigger()).toHaveTextContent('Do this');
     });
 
-    it('names itself without reading the label it is hiding', () => {
+    it('keeps its accessible name without reading the label it hides', () => {
         renderBar();
 
         expect(screen.getByRole('button', { name: /On this page:\s*Do this/ })).toBeInTheDocument();
@@ -95,7 +95,7 @@ describe('TocBar', () => {
         expect(trigger()).toHaveFocus();
     });
 
-    it('leaves focus alone when escape arrives from outside the bar', () => {
+    it("doesn't move focus when escape arrives from outside the bar", () => {
         renderBar();
         const outside = screen.getByRole('link', { name: 'elsewhere' });
 

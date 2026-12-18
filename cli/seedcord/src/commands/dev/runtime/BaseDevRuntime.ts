@@ -1,31 +1,44 @@
 import { SeedcordErrorCode } from '@seedcord/errors';
 import { SeedcordError } from '@seedcord/errors/internal';
+import { LoggerChannelRegistry } from '@seedcord/logger';
 import { setDevFiles } from '@seedcord/utils/internal';
 
+import { rethrowVitePluginError } from '#core/config/vitePlugins';
 import { instanceModule } from '#core/modules/importInstance';
+import { openViteServer } from '#core/modules/openViteServer';
+import { mergeViteConfig } from '#core/modules/userCodeConfig';
 
+import { DevPageServer } from './DevPageServer';
 import { HmrPlugin } from './HmrPlugin';
 import { RestartFiles } from './RestartFiles';
 
-import type { RunnerModuleLoader } from '#core/modules/RunnerModuleLoader';
-import type { DevRuntime, DevRuntimeContext, DevRuntimeLoadResult } from './DevRuntime';
+import type { ResolvedTarget } from '#core/config/schema';
+import type { EvaluatedModule, ModuleLoader } from '#core/modules/ModuleLoader';
+import type { DevRuntime, DevRuntimeConfig, DevRuntimeContext, DevRuntimeLoadResult } from './DevRuntime';
 import type { DevEvent } from './events';
 import type { SeedcordInstance } from '@seedcord/types/internal';
+import type { Server } from 'node:http';
+import type { InlineConfig, PluginOption, ViteDevServer } from 'vite';
 
 export interface StartedRuntime {
     readonly context: DevRuntimeContext;
-    readonly modules: RunnerModuleLoader;
+    readonly modules: ModuleLoader;
     readonly hmr: HmrPlugin;
+    readonly pageServer: DevPageServer;
     readonly resources: AsyncDisposableStack;
 }
 
-export abstract class BaseDevRuntime<TStarted extends StartedRuntime = StartedRuntime> implements DevRuntime {
+export abstract class BaseDevRuntime<TTarget extends ResolvedTarget, TStarted extends StartedRuntime = StartedRuntime>
+    implements DevRuntime, AsyncDisposable
+{
     private starting?: Promise<TStarted>;
     private started?: TStarted | undefined;
     private stopping?: Promise<void>;
 
+    public constructor(protected readonly config: DevRuntimeConfig<TTarget>) {}
+
     public abstract startBot(instance: SeedcordInstance): Promise<string | undefined>;
-    // every resource it creates goes on the stack it receives
+    // open() puts every resource it creates on `resources`
     protected abstract open(context: DevRuntimeContext, resources: AsyncDisposableStack): Promise<TStarted>;
     protected abstract stopInstance(): Promise<void>;
 
@@ -38,6 +51,8 @@ export abstract class BaseDevRuntime<TStarted extends StartedRuntime = StartedRu
     private async openWithCleanup(context: DevRuntimeContext): Promise<TStarted> {
         const resources = new AsyncDisposableStack();
         try {
+            // a bot's logger config stops applying with its session
+            resources.defer(() => LoggerChannelRegistry.instance.configure({}));
             resources.use(setDevFiles(context.files.layout.toJSON()));
             return await this.open(context, resources);
         } catch (error: unknown) {
@@ -50,9 +65,17 @@ export abstract class BaseDevRuntime<TStarted extends StartedRuntime = StartedRu
         return this.require('importModule').modules.importModule<TModule>(path);
     }
 
+    public importPackage(specifier: string): Promise<Record<string, unknown>> {
+        return this.require('importPackage').modules.importPackage(specifier);
+    }
+
+    public evaluated(): readonly EvaluatedModule[] {
+        return this.require('evaluated').modules.evaluated();
+    }
+
     public async loadEntry(): Promise<DevRuntimeLoadResult> {
-        const { context, modules } = this.require('loadEntry');
-        return { module: await instanceModule(modules, context.config.instance) };
+        const { modules } = this.require('loadEntry');
+        return { module: await instanceModule(modules, this.config.instance) };
     }
 
     public refreshCommands(shouldRefresh: boolean): void {
@@ -64,9 +87,13 @@ export abstract class BaseDevRuntime<TStarted extends StartedRuntime = StartedRu
         return this.stopping;
     }
 
+    public [Symbol.asyncDispose](): Promise<void> {
+        return this.stop();
+    }
+
     private async close(): Promise<void> {
         this.started = undefined;
-        // a start that failed already closed what it opened and threw to its own caller
+        // a start that failed has already closed what it opened and threw to its own caller
         const started = await this.starting?.catch(() => undefined);
         try {
             await this.stopInstance();
@@ -82,16 +109,28 @@ export abstract class BaseDevRuntime<TStarted extends StartedRuntime = StartedRu
 
     protected openHmr(
         context: DevRuntimeContext,
-        environment: string,
         resources: AsyncDisposableStack,
         targetRestartFiles: readonly string[] = []
     ): HmrPlugin {
-        const restartFiles = new RestartFiles(context.config, context.files.layout, targetRestartFiles);
-        const hmr = new HmrPlugin(context.config, context.state, environment, restartFiles);
+        const restartFiles = new RestartFiles(this.config, context.files.layout, targetRestartFiles);
+        restartFiles.addPatterns(context.files.client.restartPatterns());
+        const hmr = new HmrPlugin(this.config, context.state, restartFiles, context.files.layout, context.watchedSince);
         hmr.on('event', (event) => this.emit(context, event));
         // a restart builds a new runtime in the same process
         resources.defer(() => hmr.close());
         return hmr;
+    }
+
+    protected openPageServer(
+        { files }: DevRuntimeContext,
+        resources: AsyncDisposableStack,
+        base: (sockets: Server) => InlineConfig,
+        plugins: PluginOption[]
+    ): Promise<DevPageServer> {
+        const open = (sockets: Server): Promise<ViteDevServer> =>
+            openViteServer(resources, mergeViteConfig(base(sockets), { mode: this.config.viteMode, plugins }));
+
+        return DevPageServer.open(open, files.client).catch(rethrowVitePluginError);
     }
 
     protected emit({ onEvent }: DevRuntimeContext, event: DevEvent): void {

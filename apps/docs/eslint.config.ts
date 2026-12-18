@@ -1,26 +1,18 @@
 import path from 'node:path';
 
 import createConfig from '@seedcord/eslint-config';
+import { proseConfig } from '@seedcord/prose';
 import nextVitals from 'eslint-config-next/core-web-vitals';
-import reactCompiler from 'eslint-plugin-react-compiler';
-
-import type { Linter } from 'eslint';
-
-// exactOptionalPropertyTypes rejects this plugin's RuleModule type
-const reactCompilerConfig = reactCompiler.configs.recommended as Linter.Config;
 
 export default createConfig({
     tsconfigRootDir: import.meta.dirname,
     relativeImports: 'parent',
     registerImportPlugin: 'off',
     registerTypescriptConfigs: 'rules-only',
-    // unicorn needs eslint 10.4 or newer. this app runs eslint 9
-    registerUnicornPlugin: false,
     tailwindEntryPoint: path.resolve(import.meta.dirname, 'src/app/globals.css'),
     userConfigs: [
+        ...proseConfig,
         ...nextVitals,
-
-        reactCompilerConfig,
 
         // react-doctor already covers the jsx-a11y strict set
         {

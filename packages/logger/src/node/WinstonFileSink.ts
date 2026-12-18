@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import * as path from 'node:path';
 
 import { SeedcordErrorCode } from '@seedcord/errors';
@@ -9,23 +10,22 @@ import { logsFolderIn } from '#src/logsFolderIn';
 
 import { ensureDir, fileFormat, NODE_LEVELS, preFormat, resolveFilename, toInfo } from './winston';
 
-import type { SinkFormat } from './winston';
+import type { FileSinkFormat } from './winston';
 import type { ILogSink, LogRecord } from '@seedcord/types';
 import type { Logger as Winston } from 'winston';
 
 /** Node file sink. One combined file for every channel, `channel` carried as a field. */
 export class WinstonFileSink implements ILogSink {
     public readonly kind = 'file';
-    public readonly node = true;
 
     private readonly filename: string;
-    private readonly format: SinkFormat;
+    private readonly format: FileSinkFormat;
     private readonly maxSize: number | undefined;
     private readonly maxFiles: number | undefined;
-    // winston's File transport creates the file at construction, so a sink disposed before any log (repeated installNodeDefaults churns these) would leave an empty file
+    // winston is created lazily because its File transport creates the file at construction, and a sink disposed before any log (repeated installNodeDefaults churns these) would leave an empty file
     private winston?: Winston;
 
-    constructor(options?: { filename?: string; format?: SinkFormat; maxSize?: number; maxFiles?: number }) {
+    constructor(options?: { filename?: string; format?: FileSinkFormat; maxSize?: number; maxFiles?: number }) {
         const logsFolder = logsFolderIn(botConfigDir() ?? process.cwd());
         const filename = options?.filename ?? 'combined-{timestamp}.log';
         if (/[\\/]/.test(filename)) {
@@ -62,11 +62,15 @@ export class WinstonFileSink implements ILogSink {
         this.open().log(toInfo(record));
     }
 
-    public dispose(): void {
-        this.winston?.close();
+    public async dispose(): Promise<void> {
+        if (!this.winston) return;
+        // winston emits finish once every transport has written what it was given
+        const finished = once(this.winston, 'finish');
+        this.winston.end();
+        await finished;
     }
 
     public [Symbol.dispose](): void {
-        this.dispose();
+        void this.dispose();
     }
 }

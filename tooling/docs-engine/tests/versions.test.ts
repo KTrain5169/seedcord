@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import {
     isPrerelease,
@@ -66,6 +66,15 @@ describe('versions', () => {
     it('shows the two newest minors of a 0.x package', () => {
         expect(servedStableVersions(STILL_ZERO)).toEqual(['0.21.3', '0.20.4']);
     });
+
+    it('shows only the last 0.x minor next to the majors once a package reaches 1.0', () => {
+        const justPastZero = {
+            latestByMinor: { ...STILL_ZERO.latestByMinor, '1.0': '1.0.2' },
+            latestByMajor: { '0': '0.21.3', '1': '1.0.2' }
+        };
+
+        expect(servedStableVersions(justPastZero)).toEqual(['1.0.2', '0.21.3']);
+    });
 });
 
 const CORE: PackageIndexEntry = {
@@ -83,7 +92,7 @@ describe('servedPrerelease', () => {
         expect(servedPrerelease(CORE)).toBeNull();
     });
 
-    it('serves the prerelease of a package with no stable release', () => {
+    it('serves the prerelease of a package without a stable release', () => {
         expect(servedPrerelease({ ...CORE, stable: null })).toBe('0.2.1-next.0');
     });
 });

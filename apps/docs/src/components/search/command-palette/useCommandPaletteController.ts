@@ -1,18 +1,18 @@
 'use client';
 
+import { ALL_PACKAGES } from '@seedcord/docs-search';
+import { useNavigateAndClose } from '@seedcord/ui';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { useShallow } from 'zustand/react/shallow';
 
+import { useCommandPaletteOpen } from '#components/providers/CommandPaletteProvider';
 import { log } from '#lib/logger';
-import { searchFiles } from '#lib/search/SearchFiles';
-import type { SearchCatalog } from '#lib/search/SearchCatalog';
-import { useUIStore, type UIStore } from '#store/ui';
+import { referenceSearch } from '#lib/search/referenceSearch';
 
-import { ALL_PACKAGES, FOCUS_DELAY_MS, isKindFilter } from './constants';
+import { FOCUS_DELAY_MS, isKindFilter } from './constants';
 
-import type { KindFilter } from './constants';
 import type { CommandAction, DocsPackageOption } from './types';
+import type { KindFilter, SearchCatalog } from '@seedcord/docs-search';
 
 function buildNavigationHref(action: CommandAction, origin: string): string {
     try {
@@ -31,7 +31,7 @@ function useSearchCatalog(open: boolean): SearchCatalog | null {
         if (catalog || (failed && !open)) return undefined;
 
         let cancelled = false;
-        searchFiles
+        referenceSearch
             .catalog()
             .then((loaded) => {
                 if (!cancelled) setCatalog(loaded);
@@ -58,7 +58,6 @@ interface SearchFilters extends FilterValues {
     handleScopeChange: (scope: string) => void;
     handleKindChange: (kind: string) => void;
     handlePrereleaseChange: (prerelease: boolean) => void;
-    resetFilters: () => void;
 }
 
 const DEFAULT_FILTERS: FilterValues = { scope: ALL_PACKAGES, kind: 'all', prerelease: false };
@@ -73,8 +72,7 @@ function useSearchFilters(): SearchFilters {
         (prerelease: boolean) => setFilters((prev) => ({ ...prev, prerelease })),
         []
     );
-    const resetFilters = useCallback(() => setFilters(DEFAULT_FILTERS), []);
-    return { ...filters, handleScopeChange, handleKindChange, handlePrereleaseChange, resetFilters };
+    return { ...filters, handleScopeChange, handleKindChange, handlePrereleaseChange };
 }
 
 export interface CommandPaletteController {
@@ -97,18 +95,12 @@ export interface CommandPaletteController {
 }
 
 export function useCommandPaletteController(): CommandPaletteController {
-    const { open, setCommandPaletteOpen } = useUIStore(
-        useShallow((state: UIStore) => ({
-            open: state.isCommandPaletteOpen,
-            setCommandPaletteOpen: state.setCommandPaletteOpen
-        }))
-    );
-    const router = useRouter();
+    const { open, setOpen } = useCommandPaletteOpen();
+    const navigate = useNavigateAndClose(useRouter(), setOpen);
     const pathname = usePathname();
     const inputRef = useRef<HTMLInputElement>(null);
     const [searchValue, setSearchValue] = useState('');
-    const { scope, kind, prerelease, handleScopeChange, handleKindChange, handlePrereleaseChange, resetFilters } =
-        useSearchFilters();
+    const { scope, kind, prerelease, handleScopeChange, handleKindChange, handlePrereleaseChange } = useSearchFilters();
     const [mounted] = useState(() => typeof window !== 'undefined');
     const catalog = useSearchCatalog(open);
 
@@ -117,12 +109,12 @@ export function useCommandPaletteController(): CommandPaletteController {
 
         if (open) {
             // the input takes focus only once the Radix dialog has painted
-            const focusTimeout = window.setTimeout(() => {
+            const focusTimeout = globalThis.setTimeout(() => {
                 inputRef.current?.select();
             }, FOCUS_DELAY_MS);
             log('Command palette opened', { fromPath: pathname });
             return () => {
-                window.clearTimeout(focusTimeout);
+                globalThis.clearTimeout(focusTimeout);
             };
         }
 
@@ -130,38 +122,21 @@ export function useCommandPaletteController(): CommandPaletteController {
         return undefined;
     }, [mounted, open, pathname]);
 
-    const handleOpenChange = useCallback(
-        (next: boolean): void => {
-            if (next) {
-                setSearchValue('');
-                resetFilters();
-            }
-            setCommandPaletteOpen(next);
-        },
-        [setCommandPaletteOpen, resetFilters]
-    );
-
-    const handleClose = useCallback(() => setCommandPaletteOpen(false), [setCommandPaletteOpen]);
+    const handleClose = useCallback(() => setOpen(false), [setOpen]);
 
     const handleSelect = useCallback(
         (action: CommandAction): void => {
             log('Command palette item selected', action);
-            handleClose();
 
             if (action.isExternal) {
+                setOpen(false);
                 window.open(action.href, '_blank', 'noopener');
                 return;
             }
 
-            if (typeof window !== 'undefined') {
-                const targetHref = buildNavigationHref(action, window.location.origin);
-                router.push(targetHref);
-                return;
-            }
-
-            router.push(action.href);
+            navigate(buildNavigationHref(action, globalThis.location.origin));
         },
-        [handleClose, router]
+        [navigate, setOpen]
     );
 
     return {
@@ -174,7 +149,7 @@ export function useCommandPaletteController(): CommandPaletteController {
         hasPrerelease: catalog?.hasPrerelease ?? false,
         packages: catalog?.options ?? [],
         inputRef,
-        handleOpenChange,
+        handleOpenChange: setOpen,
         handleValueChange: setSearchValue,
         handleScopeChange,
         handleKindChange,

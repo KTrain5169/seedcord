@@ -1,33 +1,39 @@
 import path from 'node:path';
 
 import { InteractionKind } from '@seedcord/core';
-import { describe, expect, it, vi } from 'vitest';
+import { Logger } from '@seedcord/logger';
+import { afterEach, describe, expect, it, vi, type MockInstance } from 'vite-plus/test';
 
 import { UnhandledRepliable } from '#handlers/defaults/UnhandledRepliable';
 import { InteractionDispatcher } from '#src/dispatch/InteractionDispatcher';
+import { emptyHost } from '#tests/helpers/emptyHost';
 
-import type { ResolvedRoute } from '#src/dispatch/resolve';
+import type { HandlerSlots } from '#handlers/constructors';
+import type { MiddlewareKind } from '@seedcord/core';
+import type { RegisteredRoute } from '@seedcord/core/internal';
 
 const HANDLERS_DIR = path.resolve(__dirname, '../discovery/fixtures/handlers');
 
-function route(kind: ResolvedRoute['kind'], key: string): ResolvedRoute {
+function route<Kind extends MiddlewareKind>(kind: Kind, key: string): RegisteredRoute<HandlerSlots[Kind], Kind> {
     // the guard reads map membership only
-    return { kind, routeId: `${kind}:${key}`, ctor: UnhandledRepliable };
+    return { kind, route: key, fallback: false, ctor: UnhandledRepliable };
 }
 
 function dispatcherWith(seed: (d: InteractionDispatcher) => void): {
     dispatcher: InteractionDispatcher;
-    warn: ReturnType<typeof vi.fn>;
+    warn: MockInstance<Logger['warn']>;
 } {
-    const dispatcher = new InteractionDispatcher(HANDLERS_DIR);
+    const dispatcher = new InteractionDispatcher(emptyHost(), HANDLERS_DIR);
     seed(dispatcher);
-    const warn = vi.fn();
-    Object.assign(dispatcher.logger, { warn });
-    return { dispatcher, warn };
+    return { dispatcher, warn: vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined) };
 }
 
+afterEach(() => {
+    vi.restoreAllMocks();
+});
+
 describe('warnUnhandledRoutes', () => {
-    it('warns for a deployed route with no registered handler', () => {
+    it('warns for a deployed route without a registered handler', () => {
         const { dispatcher, warn } = dispatcherWith((d) =>
             d.maps[InteractionKind.Slash].set('ping', route(InteractionKind.Slash, 'ping'))
         );
@@ -41,7 +47,7 @@ describe('warnUnhandledRoutes', () => {
         expect(message).toContain('@SlashRoute');
     });
 
-    it('stays quiet when every route is registered', () => {
+    it('is silent when every route is registered', () => {
         const { dispatcher, warn } = dispatcherWith((d) =>
             d.maps[InteractionKind.Slash].set('ping', route(InteractionKind.Slash, 'ping'))
         );
@@ -81,6 +87,6 @@ describe('warnUnhandledContextMenuRoutes', () => {
         const message = String(warn.mock.calls[0]?.[0]);
         expect(message).toContain('Message context menu');
         expect(message).toContain('Report');
-        expect(message).toContain('@ContextMenuRoute');
+        expect(message).toContain('@MessageContextMenuRoute');
     });
 });

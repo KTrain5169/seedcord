@@ -1,5 +1,5 @@
 import { SeedcordErrorCode } from '@seedcord/errors';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { Plugin } from '#src/plugin/Plugin';
 import { TestPluginHost } from '#tests/utils/TestPluginHost';
@@ -7,10 +7,6 @@ import { TestPluginHost } from '#tests/utils/TestPluginHost';
 import type { CoreBase } from '#interfaces/CoreBase';
 
 class Counter extends Plugin {
-    public init(): Promise<void> {
-        return Promise.resolve();
-    }
-
     public reachCore(): CoreBase {
         return this.core;
     }
@@ -21,7 +17,7 @@ describe('PluginHost', () => {
         vi.unstubAllEnvs();
     });
 
-    it('lets two hosts live in one process', () => {
+    it('lets two hosts run in one process', () => {
         const first = new TestPluginHost().attach('counter', Counter);
         const second = new TestPluginHost().attach('counter', Counter);
 
@@ -73,13 +69,9 @@ describe('PluginHost', () => {
             const constructed = vi.fn(() => true);
             class FromOtherCore extends OtherCopy {
                 public readonly built = constructed();
-
-                public init(): Promise<void> {
-                    return Promise.resolve();
-                }
             }
 
-            expect(() => new TestPluginHost().attach('kv', FromOtherCore)).toThrow(
+            expect(() => new TestPluginHost().attach('other', FromOtherCore)).toThrow(
                 expect.objectContaining({ code: SeedcordErrorCode.CorePluginFromOtherCore })
             );
             expect(constructed).not.toHaveBeenCalled();

@@ -9,17 +9,18 @@ import { usePrompt } from './usePrompt';
 
 import type { Outcome, PromptMachine } from './usePrompt';
 import type { ReactElement } from 'react';
+import type { Except } from 'type-fest';
 
 export interface TextPrompt {
     readonly message: string;
     readonly placeholder?: string;
-    // return a message to keep the prompt open
+    // return a message to keep the prompt open. a throw rejects the prompt with that error
     readonly validate?: (value: string) => string | undefined;
     // shown on the first empty enter. the second one answers ''
     readonly emptyWarning?: string;
 }
 
-export type PasswordPrompt = Omit<TextPrompt, 'placeholder'>;
+export type PasswordPrompt = Except<TextPrompt, 'placeholder'>;
 
 interface TextProps extends TextPrompt {
     readonly masked?: boolean;

@@ -30,7 +30,7 @@ const tabListeners = new Set<() => void>();
 
 function readStoredTab(): OverviewTab | null {
     try {
-        const stored = window.localStorage.getItem(TAB_STORAGE_KEY);
+        const stored = globalThis.localStorage.getItem(TAB_STORAGE_KEY);
         return stored === 'readme' || stored === 'reference' ? stored : null;
     } catch {
         return null;
@@ -39,20 +39,20 @@ function readStoredTab(): OverviewTab | null {
 
 function subscribeStoredTab(callback: () => void): () => void {
     tabListeners.add(callback);
-    window.addEventListener('storage', callback);
+    globalThis.addEventListener('storage', callback);
     return () => {
         tabListeners.delete(callback);
-        window.removeEventListener('storage', callback);
+        globalThis.removeEventListener('storage', callback);
     };
 }
 
 function writeStoredTab(tab: OverviewTab): void {
     try {
-        window.localStorage.setItem(TAB_STORAGE_KEY, tab);
+        globalThis.localStorage.setItem(TAB_STORAGE_KEY, tab);
     } catch {
-        // storage blocked (private mode / disabled), so the preference just won't persist
+        // the preference just won't persist because storage is blocked (private mode / disabled)
     }
-    // the 'storage' event fires only in other tabs
+    // the browser dispatches the 'storage' event only in other tabs
     tabListeners.forEach((callback) => callback());
 }
 

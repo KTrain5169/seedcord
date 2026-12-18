@@ -29,9 +29,10 @@ export class CleanMode extends RemoveMode {
 
     public select(scan: Scan): ScopedCommands[] {
         const globalKeys = new Set(scan.global.map(commandKey));
-        return scan.guilds
-            .map(({ scope, commands }) => ({ scope, commands: commands.filter((c) => globalKeys.has(commandKey(c))) }))
-            .filter(({ commands }) => commands.length > 0);
+        return scan.guilds.flatMap(({ scope, commands }) => {
+            const alsoGlobal = commands.filter((c) => globalKeys.has(commandKey(c)));
+            return alsoGlobal.length > 0 ? [{ scope, commands: alsoGlobal }] : [];
+        });
     }
 
     public remove(session: DiscordSession, selected: readonly ScopedCommands[]): Promise<RemoveResult> {
@@ -42,10 +43,10 @@ export class CleanMode extends RemoveMode {
         const guilds = plural(scan.guilds.length, 'guild');
         const scanned = commandCount(scan.guilds);
         if (scanned === 0)
-            return { info: [], outro: `Scanned ${guilds} with no guild commands deployed. Nothing to clean.` };
+            return { info: [], outro: `Scanned ${guilds} and found zero guild commands. Nothing to clean.` };
         if (scan.global.length === 0) {
             return {
-                info: ['This app has no global commands, so nothing can duplicate one.', PURGE_HINT],
+                info: ["This app doesn't have global commands, so nothing can duplicate one.", PURGE_HINT],
                 outro: 'Nothing to clean.'
             };
         }

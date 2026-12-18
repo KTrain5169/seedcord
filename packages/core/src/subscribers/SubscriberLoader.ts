@@ -1,11 +1,10 @@
 import { paint } from '@seedcord/errors';
-import { importFiles } from '@seedcord/utils';
 import { Envapter } from 'envapt';
 
-import { HmrModuleHandler } from '#hmr/HmrModuleHandler';
+import { FolderExports } from '#hmr/FolderExports';
 import { SubscribeMetadataKey } from '#src/metadataKeys';
 import { busLoggerOf } from '#subscribers/Bus';
-import { registrationFor, Subscriber } from '#subscribers/index';
+import { Subscriber } from '#subscribers/index';
 import {
     RegisterDefaults,
     RegisteredCount,
@@ -14,32 +13,27 @@ import {
     VerifyWebhooks
 } from '#subscribers/slots';
 
+import type { ContributionHost } from '#hmr/FolderExports';
 import type { Initializeable } from '#src/plugin/Plugin';
-import type { SubscribeMetadataEntry } from '#subscribers/decorators/Subscribe';
 import type { StoredSubscriberCtor, Bus } from '#subscribers/index';
-import type { SubscriptionKey } from '#subscribers/types/Subscriptions';
-import type { HmrAware, HmrUpdateEvent } from '@seedcord/types';
-
-type SubscriberArtifact = SubscriptionKey[];
+import type { HmrAware, HmrUpdateEvent, SubscribersConfig } from '@seedcord/types';
 
 export class SubscriberLoader implements Initializeable, HmrAware {
     private isInitialized = false;
-    private readonly hmrHandler?: HmrModuleHandler<StoredSubscriberCtor, void, SubscriberArtifact>;
+    private readonly subscriberFiles: FolderExports<StoredSubscriberCtor>;
 
     constructor(
         private readonly bus: Bus,
-        private readonly directory: string | null
+        folder: SubscribersConfig | undefined,
+        host: ContributionHost
     ) {
-        if (!this.directory) return;
-        if (!Envapter.isDevelopment && !Envapter.isTest) return;
-
-        this.hmrHandler = new HmrModuleHandler({
-            handlersDir: this.directory,
-            isHandler: this.isSubscriber.bind(this),
-            registerHandler: this.registerSubscriber.bind(this),
-            unregisterHandler: this.unregisterSubscriber.bind(this),
-            getArtifacts: this.getArtifacts.bind(this),
-            logger: busLoggerOf(this.bus)
+        this.subscriberFiles = new FolderExports({
+            dir: folder?.path,
+            is: this.isSubscriber.bind(this),
+            register: (ctor) => this.bus[RegisterSubscriber](ctor),
+            unregister: (ctor) => this.bus[UnregisterSubscriber](ctor),
+            logger: busLoggerOf(this.bus),
+            host
         });
     }
 
@@ -50,48 +44,19 @@ export class SubscriberLoader implements Initializeable, HmrAware {
 
         this.bus[RegisterDefaults]();
 
-        const { directory } = this;
-        if (directory) {
-            busLoggerOf(this.bus).debug(paint.mute(directory));
-            await this.load(directory);
-            busLoggerOf(this.bus).utils.list(
-                [`${paint.iris.bold(this.bus[RegisteredCount])} subscribers`],
-                paint.mint.bold('Loaded'),
-                'debug'
-            );
-        }
+        await this.subscriberFiles.load();
+        busLoggerOf(this.bus).utils.list(
+            [`${paint.iris.bold(this.bus[RegisteredCount])} subscribers`],
+            paint.mint.bold('Loaded'),
+            'debug'
+        );
 
         if (!Envapter.isTest) await this.bus[VerifyWebhooks]();
     }
 
     /** @internal */
     public async onHmr(event: HmrUpdateEvent): Promise<void> {
-        if (this.hmrHandler) await this.hmrHandler.handle(event);
-    }
-
-    private async load(dir: string): Promise<void> {
-        for await (const { fullPath, relativePath, imported } of importFiles(dir)) {
-            for (const value of Object.values(imported)) {
-                if (!this.isSubscriber(value)) continue;
-
-                this.registerSubscriber(value);
-                this.hmrHandler?.trackHandler(fullPath, value);
-                busLoggerOf(this.bus).utils.registration(value.name, relativePath, undefined, 'trace');
-            }
-        }
-    }
-
-    private registerSubscriber(ctor: StoredSubscriberCtor): void {
-        this.bus[RegisterSubscriber](registrationFor(ctor));
-    }
-
-    private unregisterSubscriber(ctor: StoredSubscriberCtor, artifacts?: SubscriberArtifact): void {
-        this.bus[UnregisterSubscriber](ctor, artifacts);
-    }
-
-    private getArtifacts(ctor: StoredSubscriberCtor): SubscriberArtifact {
-        const meta = Reflect.getMetadata(SubscribeMetadataKey, ctor) as SubscribeMetadataEntry;
-        return [meta.subscriber];
+        await this.subscriberFiles.handle(event);
     }
 
     private isSubscriber(value: unknown): value is StoredSubscriberCtor {

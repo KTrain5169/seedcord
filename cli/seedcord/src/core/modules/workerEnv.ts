@@ -2,15 +2,24 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseEnv } from 'node:util';
 
+import { bindEnv } from '@seedcord/core/internal';
 import { SeedcordErrorCode, paint } from '@seedcord/errors';
 import { SeedcordError, SeedcordTypeError } from '@seedcord/errors/internal';
 import { asError } from '@seedcord/utils/internal';
+import { Envapter, merge, PortableSource } from 'envapt';
 import { loadEnv } from 'vite';
 
-import { isPackageMissing } from './cloudflarePlugin';
+import {
+    CLOUDFLARE_PLUGIN,
+    cloudflarePluginMissing,
+    importFromCloudflarePlugin,
+    isPackageMissing
+} from './cloudflarePlugin';
 import { viteEnvFiles } from './viteEnvFiles';
 
-import type { ParsedInputWorkerConfig } from '@cloudflare/config';
+import type { ImportFromCloudflarePlugin } from './cloudflarePlugin';
+import type * as CloudflareConfig from '@cloudflare/config';
+import type { ParsedWorkerConfig } from '@cloudflare/config';
 
 type LocalVars = Record<string, string | undefined>;
 
@@ -28,12 +37,21 @@ function unreadable(cloudflareConfig: string, problem: string, cause?: unknown):
     });
 }
 
-async function loadWorker(cloudflareConfig: string, mode: string): Promise<ParsedInputWorkerConfig> {
+async function loadWorker(
+    cloudflareConfig: string,
+    mode: string,
+    importDependency: ImportFromCloudflarePlugin
+): Promise<ParsedWorkerConfig> {
     assertNotBun();
     // a gateway or node http bot never loads it
-    const { loadAndParseConfig } = await import('@cloudflare/config');
+    const { loadAndParseConfig } = await importDependency<typeof CloudflareConfig>('@cloudflare/config').catch(
+        (error: unknown) => {
+            if (!isPackageMissing(error, CLOUDFLARE_PLUGIN)) throw error;
+            throw cloudflarePluginMissing(dirname(cloudflareConfig), error);
+        }
+    );
     // the plugin passes its own isPreviewBuild() here. it doesn't export that function
-    const { result } = await loadAndParseConfig(cloudflareConfig, { isPreview: false, mode }).catch(
+    const { config } = await loadAndParseConfig(cloudflareConfig, { isPreview: false, mode }).catch(
         (error: unknown) => {
             if (!isPackageMissing(error, 'cf')) throw unreadable(cloudflareConfig, asError(error).message, error);
             const why = `${paint.path('cloudflare.config.ts')} imports ${paint.bold('cf/config')}.`;
@@ -43,11 +61,7 @@ async function loadWorker(cloudflareConfig: string, mode: string): Promise<Parse
         }
     );
 
-    if (!result.success) {
-        const problems = result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`);
-        throw unreadable(cloudflareConfig, problems.join('\n'));
-    }
-    const { worker } = result.data;
+    const { worker } = config;
     if (worker === undefined) throw new SeedcordError(SeedcordErrorCode.CliEdgeNoWorker, [cloudflareConfig]);
     if (worker.entrypoint !== undefined) {
         const why = `seedcord builds the worker's entry from ${paint.bold('instance')} in your seedcord config.`;
@@ -64,7 +78,7 @@ export class WorkerEnv {
     private readonly devVarsFiles: readonly string[];
 
     private constructor(
-        private readonly worker: ParsedInputWorkerConfig,
+        private readonly worker: ParsedWorkerConfig,
         cloudflareConfig: string,
         private readonly mode: string
     ) {
@@ -73,11 +87,19 @@ export class WorkerEnv {
         this.files = [...this.devVarsFiles, ...viteEnvFiles(mode)];
     }
 
-    public static async load(cloudflareConfig: string, mode: string): Promise<WorkerEnv> {
-        return new WorkerEnv(await loadWorker(cloudflareConfig, mode), cloudflareConfig, mode);
+    public static async load(
+        cloudflareConfig: string,
+        mode: string,
+        importDependency: ImportFromCloudflarePlugin = importFromCloudflarePlugin
+    ): Promise<WorkerEnv> {
+        return new WorkerEnv(await loadWorker(cloudflareConfig, mode, importDependency), cloudflareConfig, mode);
     }
 
-    // the plugin's resolveLocalBindings uses the same rules. kv, d1 and the other resources have no node stand-in
+    public bindToCli(stack: AsyncDisposableStack): void {
+        stack.use(bindEnv(Envapter, merge(Envapter.source, new PortableSource(this.values())), this.envDir));
+    }
+
+    // the plugin's resolveLocalBindings uses the same rules. kv, d1 and the other resources don't have a node stand-in
     public values(): Record<string, unknown> {
         const local = this.localVars();
         const values: Record<string, unknown> = {};

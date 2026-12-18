@@ -1,32 +1,53 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { satisfies } from 'verkit';
+import { describe, expect, it } from 'vite-plus/test';
+
+import { importFromCloudflarePlugin } from '#core/modules/cloudflarePlugin';
 
 const CLI_ROOT = join(import.meta.dirname, '../../..');
 
-function dependencies(packageJson: string): Record<string, string> {
-    // justified: both files are package manifests with a dependencies map
-    return (JSON.parse(readFileSync(packageJson, 'utf8')) as { dependencies: Record<string, string> }).dependencies;
+interface Manifest {
+    version?: string;
+    dependencies?: Record<string, string>;
+    bundledVersions?: Record<string, string>;
 }
 
-describe('cloudflare pins', () => {
-    // another version can parse cloudflare.config.ts or .cloudflare/output differently from the plugin's copy
+function manifest(packageJson: string): Manifest {
+    // justified: this fits any package.json because every field is optional
+    return JSON.parse(readFileSync(packageJson, 'utf8')) as Manifest;
+}
+
+function dependencies(packageJson: string): Record<string, string> {
+    return manifest(packageJson).dependencies ?? {};
+}
+
+describe("the cloudflare plugin's dependencies", () => {
+    it('loads a package that only the plugin depends on', async () => {
+        const miniflare = await importFromCloudflarePlugin<{ Miniflare: unknown }>('miniflare');
+
+        expect(miniflare.Miniflare).toBeTypeOf('function');
+    });
+
+    // the CLI takes its types from its own copy and runs the plugin's copy
     it.each(['@cloudflare/config', '@cloudflare/build-output-utils'])(
-        'pins %s to the version @cloudflare/vite-plugin depends on',
+        'installs the %s version that @cloudflare/vite-plugin depends on',
         (name) => {
             const plugin = dependencies(join(CLI_ROOT, 'node_modules/@cloudflare/vite-plugin/package.json'));
 
-            expect(dependencies(join(CLI_ROOT, 'package.json'))[name]).toBe(plugin[name]);
+            expect(manifest(join(CLI_ROOT, 'node_modules', name, 'package.json')).version).toBe(plugin[name]);
         }
     );
 });
 
 describe('rolldown pin', () => {
-    // rolldown-plugin-dts imports rolldown itself. the same range resolves it to vite's copy
-    it('matches the rolldown range vite depends on', () => {
-        const vite = dependencies(join(CLI_ROOT, 'node_modules/vite/package.json'));
+    // our range has to include the version vite runs because the dts plugin imports rolldown on its own.
+    // vite in this repo is vite-plus-core, which ships rolldown inside and lists its version in bundledVersions
+    it('accepts the rolldown version vite bundles', () => {
+        const bundled = manifest(join(CLI_ROOT, 'node_modules/vite/package.json')).bundledVersions?.rolldown;
+        const range = dependencies(join(CLI_ROOT, 'package.json')).rolldown;
 
-        expect(dependencies(join(CLI_ROOT, 'package.json')).rolldown).toBe(vite.rolldown);
+        expect(range && bundled && satisfies(bundled, range), `rolldown ${bundled} against ${range}`).toBe(true);
     });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 import { resolveInlineHref } from '#lib/docs/comments/resolvers';
 
@@ -27,7 +27,7 @@ function makeContext(searchResults: SearchHit[], resolved = 'https://example.com
 }
 
 function linkPart(text: string): InlineTagPart {
-    // justified: a bare @link display part carries only kind/tag/text here.
+    // justified: a bare @link display part has only kind/tag/text here.
     return { kind: 'inline-tag', tag: '@link', text } as unknown as InlineTagPart;
 }
 
@@ -48,9 +48,9 @@ describe('resolveInlineHref search fallback', () => {
 
     it('does not link when the only hit is a fuzzy, non-exact match', () => {
         // {@link ButtonStyle.Danger} is an external discord.js ref the index cannot resolve, the fuzzy
-        // top hit (HasDangerousPermissions) must not become the link target.
+        // top hit (HasPresentPermissions) must not become the link target.
         const ctx = makeContext([
-            { name: 'HasDangerousPermissions', slug: 'classes/has-dangerous-permissions', packageName: 'seedcord' }
+            { name: 'HasPresentPermissions', slug: 'classes/has-present-permissions', packageName: 'seedcord' }
         ]);
         expect(resolveInlineHref(linkPart('ButtonStyle.Danger'), ctx)).toBeNull();
     });

@@ -5,25 +5,25 @@ import { LoggerChannelRegistry } from '@seedcord/logger';
 import { logsFolderIn } from '@seedcord/logger/internal';
 import { installNodeDefaults } from '@seedcord/logger/node';
 import { Envapter, Environment } from 'envapt';
-import { onTestFinished } from 'vitest';
+import { onTestFinished } from 'vite-plus/test';
 
 import { EdgeDevRuntime } from '#commands/dev/runtime/EdgeDevRuntime';
 import { toSeedcordInstance } from '#core/modules/importInstance';
-import { ProjectFiles } from '#core/project/ProjectFiles';
 import { realPath } from '#core/project/realPath';
-import { StateFolder } from '#core/state/StateFolder';
 import { copyEdgeBot } from '#tests/commands/build/edgeBot';
 import { ED25519_KEY_BYTES, FAKE_TOKEN } from '#tests/commands/build/smoke';
-import { silentLogger } from '#tests/silentLogger';
+import { resolvedConfigOf } from '#tests/resolvedConfigOf';
 import { vitePluginsOf } from '#tests/vitePluginsOf';
 import { resolveDefaultExport } from '#utils/resolveDefaultExport';
+
+import { devContextFor } from './devConfigFor';
 
 import type { DevEventHandler } from '#commands/dev/runtime/events';
 import type { ResolvedEdgeTarget, ResolvedSeedcordConfig } from '#core/config/schema';
 import type { LogRecord } from '@seedcord/types';
 import type { SeedcordInstance } from '@seedcord/types/internal';
 
-// a port probed up front can go to another worker before the runtime binds it
+// another worker can take a port probed up front before the runtime binds it
 const ANY_PORT = 0;
 
 function edgeTarget(projectDir: string, port: number): ResolvedEdgeTarget {
@@ -35,30 +35,8 @@ function edgeTarget(projectDir: string, port: number): ResolvedEdgeTarget {
     };
 }
 
-function configWith(
-    projectDir: string,
-    target: ResolvedEdgeTarget,
-    viteMode: string,
-    vitePlugins = vitePluginsOf(),
-    files: string[] = []
-): ResolvedSeedcordConfig {
-    return {
-        configFile: realPath(join(projectDir, 'seedcord.config.ts')),
-        root: realPath(join(projectDir, 'src')),
-        instance: realPath(join(projectDir, 'src/bot.ts')),
-        target,
-        build: {},
-        files: files.map((folder) => realPath(folder)),
-        typecheck: { enabled: false },
-        idleAnimation: true,
-        viteMode,
-        tunnel: { mode: 'quick' },
-        vitePlugins
-    };
-}
-
 export function edgeConfig(projectDir: string, port = ANY_PORT): ResolvedSeedcordConfig {
-    return configWith(projectDir, edgeTarget(projectDir, port), 'development');
+    return resolvedConfigOf(projectDir, { target: edgeTarget(projectDir, port) });
 }
 
 export const liveVars = { DISCORD_BOT_TOKEN: FAKE_TOKEN, DISCORD_PUBLIC_KEY: 'ab'.repeat(ED25519_KEY_BYTES) };
@@ -85,12 +63,12 @@ export const WAVE_INTERACTION = JSON.stringify({
     data: { type: 1, name: 'wave' }
 });
 
-export const waveHandler = (says: string): string => `import { SlashHandler, SlashRoute } from '@seedcord/http';
+export const waveHandler = (...says: string[]): string => `import { SlashHandler, SlashRoute } from '@seedcord/http';
 
 @SlashRoute('wave')
 export class WaveHandler extends SlashHandler<'wave'> {
     public execute(): Promise<void> {
-        console.log('${says}');
+        ${says.map((line) => `console.log('${line}');`).join('\n        ')}
         return Promise.resolve();
     }
 }
@@ -169,7 +147,7 @@ export const messagesOf = (records: LogRecord[]): string[] => records.map((recor
 interface StartedRuntime extends AsyncDisposable {
     readonly runtime: EdgeDevRuntime;
     readonly instance: SeedcordInstance;
-    // the endpoint's port, once startBot has finished
+    // the endpoint's port once startBot has finished
     port(): number;
 }
 
@@ -185,26 +163,27 @@ export async function startedRuntime(
     onEvent?: DevEventHandler,
     { devPort = ANY_PORT, viteMode = 'development', vitePlugins = vitePluginsOf(), files = [] }: RuntimeOptions = {}
 ): Promise<StartedRuntime> {
-    const target = edgeTarget(projectDir, devPort);
-    const config = configWith(projectDir, target, viteMode, vitePlugins, files);
-    const runtime = new EdgeDevRuntime(target);
-    let listening: number | undefined;
+    const config = {
+        ...resolvedConfigOf(projectDir, { viteMode, vitePlugins, files: files.map((folder) => realPath(folder)) }),
+        target: edgeTarget(projectDir, devPort)
+    };
+    const runtime = new EdgeDevRuntime(config);
+    let listening: number | false | undefined;
     const recordPort: DevEventHandler = (event) => {
-        if (event.type === 'server-listening') listening = event.port;
+        if (event.type === 'discord-endpoints') listening = event.endpoints.port;
         onEvent?.(event);
     };
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(() => runtime.stop());
     await runtime.start({
-        config,
-        files: new ProjectFiles(config),
-        state: new StateFolder(projectDir, silentLogger),
+        ...devContextFor(config),
         onEvent: recordPort
     });
     const { module } = await runtime.loadEntry();
     const instance = toSeedcordInstance(await resolveDefaultExport(module), config.instance);
     const port = (): number => {
-        if (listening === undefined) throw new Error('The endpoint is not listening yet. Await startBot first.');
+        if (listening === undefined || listening === false)
+            throw new Error('The endpoint is not listening yet. Await startBot first.');
         return listening;
     };
     const owned = cleanup.move();

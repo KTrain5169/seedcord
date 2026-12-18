@@ -1,7 +1,9 @@
+import { PRODUCTION_SITES } from '@seedcord/brand';
 import { DEFAULT_VERSION, replacementVersion, validateIndex } from '@seedcord/docs-engine/client';
 import { agentLinkHeader } from '@seedcord/ui/agents';
 import { PageAsset, TWIN } from '@seedcord/ui/PageAsset';
-import { DOCS } from '@seedcord/ui/sites';
+import { wantsMarkdown } from '@seedcord/ui/wantsMarkdown';
+import { HttpStatus } from '@seedcord/utils/internal/http';
 
 import type { IndexJson } from '@seedcord/docs-engine/client';
 
@@ -14,9 +16,7 @@ export interface DocsBucket {
     get(key: string): Promise<DocsObject | null>;
 }
 
-const PERMANENT_REDIRECT = 308;
-const NOT_FOUND = 404;
-const PRODUCTION_HOST = new URL(DOCS.url).hostname;
+const PRODUCTION_HOST = new URL(PRODUCTION_SITES.docs.url).hostname;
 
 const HTML = 'text/html; charset=utf-8';
 
@@ -69,8 +69,20 @@ class DocsPath {
         return EXTENSIONLESS_ROUTES[key] ?? CONTENT_TYPES[extensionOf(key) ?? '.html'];
     }
 
+    private get inPackages(): boolean {
+        return this.path.startsWith('packages/');
+    }
+
     get isPackagePage(): boolean {
-        return this.path.startsWith('packages/') && extensionOf(this.key) === '.html';
+        return this.inPackages && extensionOf(this.key) === '.html';
+    }
+
+    get isPackageTwin(): boolean {
+        return this.inPackages && extensionOf(this.key) === TWIN.extension;
+    }
+
+    forRequest(request: Request): DocsPath {
+        return this.isPackagePage && wantsMarkdown(request) ? new DocsPath(TWIN.publicPath(this.path).slice(1)) : this;
     }
 }
 
@@ -79,16 +91,17 @@ export class DocsWorker {
 
     async respond(request: Request): Promise<Response> {
         const url = new URL(request.url);
-        if (!url.pathname.startsWith(DOCS.path)) return this.notFound(url);
-        const below = url.pathname.slice(DOCS.path.length);
+        if (!url.pathname.startsWith(PRODUCTION_SITES.docs.path)) return this.notFound(url);
+        const below = url.pathname.slice(PRODUCTION_SITES.docs.path.length);
 
         // next fetches the root's navigation payload from /docs.txt
         if (below === '.txt') return this.serve(new DocsPath('index.txt'), url);
         // the zone route seedcord.org/docs* also matches /docsfoo
         if (below !== '' && !below.startsWith('/')) return this.notFound(url);
-        if (below.endsWith('/')) return DocsWorker.redirect(`${DOCS.path}${below.replace(/\/+$/, '')}${url.search}`);
+        if (below.endsWith('/'))
+            return DocsWorker.redirect(`${PRODUCTION_SITES.docs.path}${below.replace(/\/+$/, '')}${url.search}`);
 
-        return this.serve(new DocsPath(below.slice(1)), url);
+        return this.serve(new DocsPath(below.slice(1)).forRequest(request), url);
     }
 
     private async serve(path: DocsPath, url: URL): Promise<Response> {
@@ -101,9 +114,11 @@ export class DocsWorker {
             'cache-control': path.key.startsWith(HASHED_BUILD_FILES) ? IMMUTABLE : SHORT_LIVED
         });
         if (path.contentType === HTML) {
-            const twin = path.isPackagePage ? `${DOCS.path}${TWIN.publicPath(path.path)}` : undefined;
+            const twin = path.isPackagePage ? `${PRODUCTION_SITES.docs.path}${TWIN.publicPath(path.path)}` : undefined;
             headers.set('link', agentLinkHeader('docs', twin));
         }
+        // this url also serves markdown, depending on Accept
+        if (path.isPackagePage || path.isPackageTwin) headers.set('vary', 'Accept');
         if (path.key.startsWith('search/')) headers.set('x-robots-tag', 'noindex');
         DocsWorker.noindexOffProduction(headers, url);
 
@@ -119,12 +134,13 @@ export class DocsWorker {
         const version = versionSegment.slice(0, versionSegment.length - extension.length);
         if (version === DEFAULT_VERSION) return null;
 
-        const entry = (await this.index())?.packages[packageId];
+        const index = await this.index();
+        const entry = index?.packages[packageId];
         const replacement = entry ? replacementVersion(entry, version) : null;
         if (replacement === null) return null;
 
         const moved = [root, packageId, `${replacement}${extension}`, ...rest].join('/');
-        return DocsWorker.redirect(`${DOCS.path}/${moved}${url.search}`);
+        return DocsWorker.redirect(`${PRODUCTION_SITES.docs.path}/${moved}${url.search}`);
     }
 
     private async index(): Promise<IndexJson | null> {
@@ -136,7 +152,7 @@ export class DocsWorker {
         const page = await this.bucket.get('404.html');
         const headers = new Headers({ 'content-type': HTML });
         DocsWorker.noindexOffProduction(headers, url);
-        return new Response(page?.body ?? 'Not found', { status: NOT_FOUND, headers });
+        return new Response(page?.body ?? 'Not found', { status: HttpStatus.NotFound, headers });
     }
 
     private static noindexOffProduction(headers: Headers, url: URL): void {
@@ -144,6 +160,6 @@ export class DocsWorker {
     }
 
     private static redirect(location: string): Response {
-        return new Response(null, { status: PERMANENT_REDIRECT, headers: { location } });
+        return new Response(null, { status: HttpStatus.PermanentRedirect, headers: { location } });
     }
 }

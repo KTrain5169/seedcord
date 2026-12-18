@@ -6,28 +6,26 @@ import { dirname, join, resolve } from 'node:path';
 import { BuilderComponent, RegisterCommand } from '@seedcord/core';
 import { CommandMetadataKey } from '@seedcord/core/internal';
 import { SeedcordErrorCode, isSeedcordError } from '@seedcord/errors';
-import { HostAugmentTarget, HostPluginKeys, SeedcordBrand } from '@seedcord/types/internal';
+import { runsUnderSeedcordDev, setDevFiles } from '@seedcord/utils/internal';
 import { ApplicationCommandType, ButtonStyle } from 'discord.js';
-import { assert, describe, expect, it, onTestFinished } from 'vitest';
+import { assert, describe, expect, it, onTestFinished } from 'vite-plus/test';
 
 import { AugmentationBuilder } from '#commands/codegen/AugmentationBuilder';
 import { CodegenRunner } from '#commands/codegen/CodegenRunner';
 import { quietSteps } from '#core/output/quietSteps';
-import { Project } from '#core/project/Project';
 import { ProjectFiles } from '#core/project/ProjectFiles';
 import { realPath } from '#core/project/realPath';
-import { loadedConfig } from '#tests/loadedConfig';
+import { brandedInstance, modulesFrom, projectOpener } from '#tests/fakeProject';
+import { resolvedConfigOf } from '#tests/resolvedConfigOf';
 import { silentLogger } from '#tests/silentLogger';
-import { vitePluginsOf } from '#tests/vitePluginsOf';
 
 import type { ProjectOpener } from '#core/config/openProjectWithSteps';
 import type { ResolvedSeedcordConfig } from '#core/config/schema';
-import type { ModuleLoader } from '#core/modules/ModuleLoader';
 import type { RealPath } from '#core/project/realPath';
 import type { ILogger } from '@seedcord/types';
 import type { SeedcordInstance } from '@seedcord/types/internal';
 
-const OUTPUT = 'seedcord-gen.d.ts';
+const OUTPUT = 'seedcord-gen.ts';
 
 async function tempDir(prefix: string): Promise<RealPath> {
     const dir = await mkdtempDisposable(join(tmpdir(), prefix));
@@ -52,26 +50,13 @@ function configAt(root: string, instance: string): ResolvedSeedcordConfig {
     writeFileSync(instance, '');
     onTestFinished(() => rmSync(instance, { force: true }));
     const at = (path: string): RealPath => realPath(resolve(root, path));
-    return {
+    return resolvedConfigOf(root, {
         root: at('.'),
         instance: at(instance),
-        configFile: at('seedcord.config.ts'),
-        target: { kind: 'server', start: at('index.ts'), outDir: at('dist') },
-        build: {},
-        files: [],
-        typecheck: { enabled: false },
+        target: { kind: 'server', start: at('index.ts'), outDir: at('dist'), preload: [] },
         idleAnimation: false,
-        tunnel: { mode: 'off' },
-        viteMode: 'development',
-        vitePlugins: vitePluginsOf()
-    };
-}
-
-function projectOpener(config: ResolvedSeedcordConfig, modules: ModuleLoader & AsyncDisposable): ProjectOpener {
-    return {
-        readConfig: () => Promise.resolve(loadedConfig(config)),
-        openProject: (loaded) => Promise.resolve(new Project(loaded.config, loaded.files, modules))
-    };
+        tunnel: { mode: 'off' }
+    });
 }
 
 function runnerWith(
@@ -79,23 +64,12 @@ function runnerWith(
     importModule: (entryPath: string) => Promise<unknown>,
     logger: ILogger
 ): CodegenRunner {
-    // justified: codegen reads only importModule off the loader
-    const modules = { importModule, [Symbol.asyncDispose]: () => Promise.resolve() } as ModuleLoader & AsyncDisposable;
-    const projectLoader = projectOpener(config, modules);
+    const projectLoader = projectOpener(config, modulesFrom(importModule));
 
     return new CodegenRunner({ steps: quietSteps, projectLoader, generator: new AugmentationBuilder(logger), logger });
 }
 
-function brandedInstance(commandsPath: string | null = null, pluginKeys: readonly string[] = []): object {
-    return {
-        [SeedcordBrand]: true,
-        [HostAugmentTarget]: '@seedcord/gateway',
-        [HostPluginKeys]: pluginKeys,
-        config: { bot: { commands: { path: commandsPath } } }
-    };
-}
-
-// no commands path, so the scan is empty and the rendered registry is deterministic.
+// the scan is empty and the rendered registry is deterministic because the runner doesn't have a commands path.
 function makeRunner(root: string, logger: ILogger): CodegenRunner {
     const importModule = (): Promise<unknown> => Promise.resolve({ default: brandedInstance() });
 
@@ -105,7 +79,7 @@ function makeRunner(root: string, logger: ILogger): CodegenRunner {
 // importModule returns the branded instance for instancePath and the command module for every other path.
 function scanRunner(
     root: string,
-    commandsPath: string | null,
+    commandsPath: string,
     moduleByPath: (entryPath: string) => Record<string, unknown>,
     logger: ILogger
 ): CodegenRunner {
@@ -118,7 +92,7 @@ function scanRunner(
     return runnerWith(configAt(root, instancePath), importModule, logger);
 }
 
-// instance double whose default export carries no SeedcordBrand, to exercise the isSeedcordInstance guard.
+// instance double whose default export doesn't have SeedcordBrand, to test the isSeedcordInstance guard.
 function invalidRunner(root: string, logger: ILogger): CodegenRunner {
     const importModule = (): Promise<unknown> => Promise.resolve({ default: { not: 'branded' } });
 
@@ -132,25 +106,44 @@ function asyncInstanceRunner(root: string, logger: ILogger): CodegenRunner {
     return runnerWith(configAt(root, resolve(root, 'bot.ts')), importModule, logger);
 }
 
-function pluginRunner(root: string, instance: string, pluginKeys: readonly string[], logger: ILogger): CodegenRunner {
-    const importModule = (): Promise<unknown> => Promise.resolve({ default: brandedInstance(null, pluginKeys) });
+function pluginRunner(root: string, instance: string, plugins: Record<string, object>, logger: ILogger): CodegenRunner {
+    const importModule = (): Promise<unknown> => Promise.resolve({ default: brandedInstance(undefined, plugins) });
 
     return runnerWith(configAt(root, instance), importModule, logger);
 }
 
 describe('CodegenRunner plugin capabilities', () => {
-    it('augments Core from the attach keys and imports the bot entry', async () => {
+    it('augments Core, PluginTypes from each codegen(), and one row per dispatch member, sorted', async () => {
         const root = await tempDir('codegen-');
-        await pluginRunner(root, resolve(root, 'bot.ts'), ['db'], silentLogger).run(false);
+        const generating = (id: string, data: object): object =>
+            new (class {
+                public static readonly id = id;
+                public codegen(): Promise<object> {
+                    return Promise.resolve(data);
+                }
+            })();
+        const plugins = {
+            db: {},
+            i18n: generating('seedcord-locales', { messages: { greet: true } }),
+            cron: generating('cron', { ready: true }),
+            tagging: { dispatchMembers: { tag: () => 'x', label: () => 'y' } }
+        };
+        await pluginRunner(root, resolve(root, 'bot.ts'), plugins, silentLogger).run(false);
 
         const output = await readFile(resolve(root, OUTPUT), 'utf8');
         expect(output).toContain("import type Bot from './bot';");
-        expect(output).toContain("        db: (typeof Bot)['db'];");
+        expect(output).toContain("        db: AttachedPlugin<(typeof Bot)['db']>;");
+        expect(output).toContain(
+            "    interface PluginTypes {\n        cron: { ready: true };\n        'seedcord-locales': { messages: { greet: true } };\n    }"
+        );
+        expect(output).toContain(
+            "    interface DispatchMemberValues {\n        label: Awaited<ReturnType<(typeof Bot)['tagging']['dispatchMembers']['label']>>;\n        tag: Awaited<ReturnType<(typeof Bot)['tagging']['dispatchMembers']['tag']>>;\n    }"
+        );
     });
 
-    it('writes a nested bot entry as a relative specifier with no extension', async () => {
+    it('writes a nested bot entry as a relative specifier without an extension', async () => {
         const root = await tempDir('codegen-');
-        await pluginRunner(root, resolve(root, 'app/bot.ts'), ['db'], silentLogger).run(false);
+        await pluginRunner(root, resolve(root, 'app/bot.ts'), { db: {} }, silentLogger).run(false);
 
         const output = await readFile(resolve(root, OUTPUT), 'utf8');
         expect(output).toContain("import type Bot from './app/bot';");
@@ -159,27 +152,34 @@ describe('CodegenRunner plugin capabilities', () => {
     it('writes a bot entry above the root as a parent specifier', async () => {
         const root = await tempDir('codegen-');
         const instance = resolve(root, '..', `${root.split('/').pop() ?? 'x'}-bot.ts`);
-        await pluginRunner(root, instance, ['db'], silentLogger).run(false);
+        await pluginRunner(root, instance, { db: {} }, silentLogger).run(false);
 
         const output = await readFile(resolve(root, OUTPUT), 'utf8');
         expect(output).toContain("import type Bot from '../");
     });
 
-    it('emits no import and no Core block when nothing is attached', async () => {
+    it('omits the import and the plugin blocks when nothing is attached', async () => {
         const root = await tempDir('codegen-');
-        await pluginRunner(root, resolve(root, 'bot.ts'), [], silentLogger).run(false);
+        await pluginRunner(root, resolve(root, 'bot.ts'), {}, silentLogger).run(false);
 
         const output = await readFile(resolve(root, OUTPUT), 'utf8');
         expect(output).not.toContain('import type');
         expect(output).not.toContain('interface Core');
+        expect(output).not.toContain('interface PluginTypes');
+        expect(output).not.toContain('interface DispatchMemberValues');
     });
 });
 
 describe('CodegenRunner writeFrom', () => {
-    it('scans with the loader it is given and never opens the project', async () => {
+    it("scans with dev's loader, never opens the project, types the emojis folder, and leaves dev's files slot in place", async () => {
         const root = await tempDir('codegen-');
         const cmdDir = await commandsUnder(root);
         await writeFile(join(cmdDir, 'ban.ts'), 'export {};', 'utf8');
+        await mkdir(join(root, 'emojis'));
+        for (const image of ['dot.png', '1up.png']) await writeFile(join(root, 'emojis', image), '');
+        const config = configAt(root, resolve(root, 'bot.ts'));
+        const files = new ProjectFiles(config);
+        using _devFiles = setDevFiles(files.layout.toJSON());
         const notOpened = (): Promise<never> => Promise.reject(new Error('dev already loaded the bot'));
         const projectLoader: ProjectOpener = { readConfig: notOpened, openProject: notOpened };
         const logger = silentLogger;
@@ -190,19 +190,19 @@ describe('CodegenRunner writeFrom', () => {
             logger
         });
 
-        // justified: the scan treats every import as an export map
-        const modules = { importModule: () => Promise.resolve({ BanCommand }) } as ModuleLoader;
-        const config = configAt(root, resolve(root, 'bot.ts'));
         await runner.writeFrom({
             config,
-            files: new ProjectFiles(config),
+            files,
             // justified: codegen reads only the brand keys and config.bot off the instance
             instance: brandedInstance(cmdDir) as SeedcordInstance,
-            modules
+            modules: modulesFrom(() => Promise.resolve({ BanCommand }))
         });
 
         const written = await readFile(resolve(root, OUTPUT), 'utf8');
         expect(written).toContain("ban: { options: {}; cache: 'cached' }");
+        expect(runsUnderSeedcordDev()).toBe(true);
+        expect(written).toContain("Dot: 'application';");
+        expect(written).toContain("'1Up': 'application';");
     });
 });
 
@@ -213,19 +213,17 @@ describe('CodegenRunner', () => {
         await writeFile(join(cmdDir, 'ban.ts'), 'export {};', 'utf8');
         const instancePath = resolve(root, 'bot.ts');
         let closed = false;
-        // justified: codegen and Project call only these two members
-        const modules = {
-            importModule: (entryPath: string) => {
+        const modules = modulesFrom(
+            (entryPath) => {
                 if (closed) return Promise.reject(new Error('Vite module runner has been closed.'));
                 return Promise.resolve(
                     entryPath === instancePath ? { default: brandedInstance(cmdDir) } : { BanCommand }
                 );
             },
-            [Symbol.asyncDispose]: () => {
+            () => {
                 closed = true;
-                return Promise.resolve();
             }
-        } as ModuleLoader & AsyncDisposable;
+        );
         const logger = silentLogger;
         const runner = new CodegenRunner({
             steps: quietSteps,
@@ -248,7 +246,7 @@ describe('CodegenRunner', () => {
         expect(written).toContain("declare module '@seedcord/gateway'");
     });
 
-    it('--check throws and names the fix when the registry is stale', async () => {
+    it('--check throws and states the fix when the registry is stale', async () => {
         const root = await tempDir('codegen-');
         await writeFile(resolve(root, OUTPUT), 'stale content', 'utf8');
 
@@ -268,7 +266,7 @@ describe('CodegenRunner', () => {
         });
     });
 
-    it('renders an empty registry when the instance declares no commands path', async () => {
+    it("renders an empty registry when the instance doesn't declare a commands path", async () => {
         const root = await tempDir('codegen-');
         await makeRunner(root, silentLogger).run(false);
 
@@ -399,7 +397,7 @@ describe('CodegenRunner', () => {
         expect(written).toContain("declare module '@seedcord/gateway'");
     });
 
-    it('--check leaves a current registry untouched', async () => {
+    it("--check doesn't rewrite a current registry", async () => {
         const root = await tempDir('codegen-');
         const cmdDir = await commandsUnder(root);
         await writeFile(join(cmdDir, 'ban.ts'), 'export {};', 'utf8');
@@ -423,7 +421,7 @@ describe('CodegenRunner', () => {
         expect([first.changed, second.changed]).toStrictEqual([true, false]);
     });
 
-    it('leaves an unchanged registry file untouched on a regular run', async () => {
+    it("doesn't rewrite an unchanged registry file on a regular run", async () => {
         const root = await tempDir('codegen-');
         await makeRunner(root, silentLogger).run(false);
         const outputPath = resolve(root, OUTPUT);
@@ -469,7 +467,7 @@ describe('CodegenRunner', () => {
         );
     });
 
-    it('throws and names the command when a registered command constructor throws', async () => {
+    it('throws with the command name when a registered command constructor throws', async () => {
         const root = await tempDir('codegen-');
         const cmdDir = await commandsUnder(root);
         await writeFile(join(cmdDir, 'broken.ts'), 'export {};', 'utf8');
@@ -597,7 +595,7 @@ describe('CodegenRunner', () => {
         const cmdDir = await commandsUnder(root);
         await writeFile(join(cmdDir, 'helpers.ts'), 'export {};', 'utf8');
 
-        // the scan constructs with no arguments
+        // the scan constructs without arguments
         class Formatter {
             public readonly prefix: string;
 

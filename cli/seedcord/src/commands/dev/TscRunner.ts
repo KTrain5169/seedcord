@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { stripVTControlCharacters } from 'node:util';
 
 import { Logger } from '@seedcord/logger';
 
@@ -41,7 +42,10 @@ export class TscRunner {
             stdio: ['ignore', 'pipe', 'pipe']
         });
 
-        this.logLines(this.process.stdout, (line) => this.logger.debug(line));
+        this.logLines(this.process.stdout, (line) => {
+            const level = /^\[\d{1,2}:\d{2}:\d{2}/.test(stripVTControlCharacters(line)) ? 'debug' : 'error';
+            this.logger[level](line);
+        });
         this.logLines(this.process.stderr, (line) => this.logger.error(line));
 
         this.process.on('error', (err) => {
@@ -79,7 +83,7 @@ export class TscRunner {
         const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
         child.kill('SIGTERM');
 
-        // justified: tsc --watch can ignore SIGTERM when stdin is detached (Windows/some Node builds), so escalate to SIGKILL after a grace window. unref so the timer never holds the event loop open.
+        // justified: escalate to SIGKILL after a grace window because tsc --watch can ignore SIGTERM when stdin is detached (Windows/some Node builds). unref so the timer never holds the event loop open.
         const killTimer = setTimeout(() => child.kill('SIGKILL'), TSC_GRACEFUL_EXIT_MS);
         killTimer.unref();
         await closed;

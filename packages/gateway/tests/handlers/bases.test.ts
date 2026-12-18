@@ -1,12 +1,15 @@
 import { TextDisplayBuilder } from '@discordjs/builders';
-import { DispatchContext } from '@seedcord/core';
+import { DispatchContext } from '@seedcord/core/internal';
 import { isSeedcordError, SeedcordErrorCode } from '@seedcord/errors';
+import { HostReader } from '@seedcord/types/internal';
 import { MessageFlags } from 'discord.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
+import { gatewayReader } from '#handlers/gatewayReader';
 import { ButtonHandler } from '#handlers/interaction/components/ButtonHandler';
 import { ModalHandler } from '#handlers/interaction/components/ModalHandler';
 import { SlashHandler } from '#handlers/interaction/SlashHandler';
+import { built } from '#tests/utils/built';
 import { mockInteraction, message } from '#tests/utils/senderMock';
 import { stubBus } from '#tests/utils/stubBus';
 
@@ -15,9 +18,9 @@ import type { Core } from '#interfaces/Core';
 import type { ModalLike } from '@seedcord/core';
 import type { ButtonInteraction, ChatInputCommandInteraction, ModalSubmitInteraction } from 'discord.js';
 
-const dispatch = new DispatchContext('test:probe');
+const dispatch = new DispatchContext('slash', 'probe');
 
-// a handler naming no route carries no guild guarantee
+// a handler without a route doesn't get a guild guarantee
 type Slash = ChatInputCommandInteraction<undefined>;
 type Button = ButtonInteraction<'cached'>;
 type Modal = ModalSubmitInteraction<'cached'>;
@@ -34,13 +37,13 @@ function asModal(mock: ReturnType<typeof mockInteraction>): Modal {
 }
 
 // justified: the bases read the interaction, a Logger name, and the bus
-const core = { bus: stubBus() } as Core;
+const core = { bus: stubBus(), [HostReader]: gatewayReader } as unknown as Core;
 
 const reply = { components: [new TextDisplayBuilder().setContent('hi')] };
 const serialized = reply.components.map((c) => c.toJSON());
 const modal: ModalLike = { toJSON: () => ({ title: 'x', custom_id: 'y', components: [] }) };
 
-// a command interaction carries no source message, so it seeds unacked and rejects update
+// a command interaction seeds unacked and rejects update because it doesn't carry a source message
 const commandFlags = { isMessageComponent: false, isModalSubmit: false } as const;
 
 class RejectsShowModalModalKindAt extends ModalHandler<never> {
@@ -67,7 +70,7 @@ describe('SlashHandler base', () => {
 
     it('routes reply through the sender to a type 4 reply with withResponse', async () => {
         const mock = mockInteraction(commandFlags);
-        await new Ban(asSlash(mock), core, dispatch).execute();
+        await built(Ban, asSlash(mock), core, dispatch).execute();
 
         const options = mock.reply.mock.calls[0]?.[0] as { withResponse?: boolean; flags?: number };
         expect(mock.reply).toHaveBeenCalledOnce();
@@ -82,7 +85,7 @@ describe('SlashHandler base', () => {
             }
         }
         const mock = mockInteraction(commandFlags);
-        await new Open(asSlash(mock), core, dispatch).execute();
+        await built(Open, asSlash(mock), core, dispatch).execute();
 
         expect(mock.showModal).toHaveBeenCalledWith({ title: 'x', custom_id: 'y', components: [] });
     });
@@ -97,7 +100,7 @@ describe('ButtonHandler base', () => {
 
     it('routes update through the sender to interaction.update', async () => {
         const mock = mockInteraction();
-        await new Page(asButton(mock), core, dispatch).execute();
+        await built(Page, asButton(mock), core, dispatch).execute();
 
         const options = mock.update.mock.calls[0]?.[0] as { components?: unknown[]; withResponse?: boolean };
         expect(mock.update).toHaveBeenCalledOnce();
@@ -112,7 +115,7 @@ describe('ButtonHandler base', () => {
             }
         }
         const mock = mockInteraction();
-        await new Opens(asButton(mock), core, dispatch).execute();
+        await built(Opens, asButton(mock), core, dispatch).execute();
         expect(mock.showModal).toHaveBeenCalledOnce();
     });
 });
@@ -127,7 +130,7 @@ describe('ModalHandler base', () => {
     it('rejects update on a command-opened modal before any djs call', async () => {
         const mock = mockInteraction({ isMessageComponent: false, isModalSubmit: true, isFromMessage: false });
 
-        await expect(new Save(asModal(mock), core, dispatch).execute()).rejects.toSatisfy((e: unknown) =>
+        await expect(built(Save, asModal(mock), core, dispatch).execute()).rejects.toSatisfy((e: unknown) =>
             isSeedcordError(e, 'SeedcordError', SeedcordErrorCode.ReplyUpdateWithoutSource)
         );
         expect(mock.update).not.toHaveBeenCalled();
@@ -135,7 +138,7 @@ describe('ModalHandler base', () => {
 
     it('updates a message-opened modal through the sender', async () => {
         const mock = mockInteraction({ isMessageComponent: false, isModalSubmit: true, isFromMessage: true });
-        await new Save(asModal(mock), core, dispatch).execute();
+        await built(Save, asModal(mock), core, dispatch).execute();
         expect(mock.update).toHaveBeenCalledOnce();
     });
 
@@ -147,14 +150,14 @@ describe('ModalHandler base', () => {
         }
         const mock = mockInteraction({ isMessageComponent: false, isModalSubmit: true, isFromMessage: false });
 
-        await expect(new Ack(asModal(mock), core, dispatch).execute()).rejects.toSatisfy((e: unknown) =>
+        await expect(built(Ack, asModal(mock), core, dispatch).execute()).rejects.toSatisfy((e: unknown) =>
             isSeedcordError(e, 'SeedcordError', SeedcordErrorCode.ReplyUpdateWithoutSource)
         );
         expect(mock.deferUpdate).not.toHaveBeenCalled();
     });
 
     // the missing source outranks the ack state, matching http where the handler checks before the sender runs
-    it('names the missing source on a command-opened modal that already replied', async () => {
+    it('reports the missing source on a command-opened modal that already replied', async () => {
         const mock = mockInteraction({
             isMessageComponent: false,
             isModalSubmit: true,
@@ -162,7 +165,7 @@ describe('ModalHandler base', () => {
             replied: true
         });
 
-        await expect(new Save(asModal(mock), core, dispatch).execute()).rejects.toSatisfy((e: unknown) =>
+        await expect(built(Save, asModal(mock), core, dispatch).execute()).rejects.toSatisfy((e: unknown) =>
             isSeedcordError(e, 'SeedcordError', SeedcordErrorCode.ReplyUpdateWithoutSource)
         );
     });
@@ -177,7 +180,7 @@ describe('reply returns', () => {
             }
         }
         const mock = mockInteraction(commandFlags);
-        await new Ban(asSlash(mock), core, dispatch).execute();
+        await built(Ban, asSlash(mock), core, dispatch).execute();
     });
 });
 
@@ -189,7 +192,7 @@ describe('base member delegation', () => {
             }
         }
         const mock = mockInteraction(commandFlags);
-        await new Wait(asSlash(mock), core, dispatch).execute();
+        await built(Wait, asSlash(mock), core, dispatch).execute();
         expect(mock.deferReply).toHaveBeenCalledOnce();
     });
 
@@ -200,7 +203,7 @@ describe('base member delegation', () => {
             }
         }
         const mock = mockInteraction({ ...commandFlags, replied: true });
-        await new After(asSlash(mock), core, dispatch).execute();
+        await built(After, asSlash(mock), core, dispatch).execute();
         expect(mock.followUp).toHaveBeenCalledOnce();
     });
 
@@ -211,7 +214,7 @@ describe('base member delegation', () => {
             }
         }
         const mock = mockInteraction({ ...commandFlags, deferred: true, ephemeral: false });
-        await new Fill(asSlash(mock), core, dispatch).execute();
+        await built(Fill, asSlash(mock), core, dispatch).execute();
         expect(mock.editReply).toHaveBeenCalledOnce();
     });
 
@@ -224,7 +227,7 @@ describe('base member delegation', () => {
         }
         const mock = mockInteraction({ ...commandFlags, replied: true });
         mock.followUp.mockResolvedValueOnce({ id: 'earlier-1' });
-        await new Rewrite(asSlash(mock), core, dispatch).execute();
+        await built(Rewrite, asSlash(mock), core, dispatch).execute();
         expect(mock.webhook.editMessage).toHaveBeenCalledWith('earlier-1', expect.anything());
     });
 
@@ -236,7 +239,7 @@ describe('base member delegation', () => {
             }
         }
         const mock = mockInteraction({ ...commandFlags, replied: true });
-        await expect(new Rewrite(asSlash(mock), core, dispatch).execute()).rejects.toSatisfy((e: unknown) =>
+        await expect(built(Rewrite, asSlash(mock), core, dispatch).execute()).rejects.toSatisfy((e: unknown) =>
             isSeedcordError(e, 'SeedcordError', SeedcordErrorCode.ReplyForeignEditTarget)
         );
         expect(mock.webhook.editMessage).not.toHaveBeenCalled();
@@ -249,7 +252,7 @@ describe('base member delegation', () => {
             }
         }
         const mock = mockInteraction(commandFlags);
-        await new Show(asSlash(mock), core, dispatch).execute();
+        await built(Show, asSlash(mock), core, dispatch).execute();
         expect(mock.reply).toHaveBeenCalledOnce();
     });
 
@@ -260,7 +263,7 @@ describe('base member delegation', () => {
             }
         }
         const mock = mockInteraction();
-        await new Ack(asButton(mock), core, dispatch).execute();
+        await built(Ack, asButton(mock), core, dispatch).execute();
         expect(mock.deferUpdate).toHaveBeenCalledOnce();
     });
 
@@ -271,7 +274,7 @@ describe('base member delegation', () => {
             }
         }
         const mock = mockInteraction({ ...commandFlags, replied: true });
-        await new Remove(asSlash(mock), core, dispatch).execute();
+        await built(Remove, asSlash(mock), core, dispatch).execute();
         expect(mock.deleteReply).toHaveBeenCalledWith();
     });
 
@@ -284,7 +287,7 @@ describe('base member delegation', () => {
         }
         const mock = mockInteraction({ ...commandFlags, replied: true });
         mock.followUp.mockResolvedValueOnce({ id: 'earlier-1' });
-        await new Remove(asSlash(mock), core, dispatch).execute();
+        await built(Remove, asSlash(mock), core, dispatch).execute();
         expect(mock.deleteReply).toHaveBeenCalledWith('earlier-1');
     });
 });

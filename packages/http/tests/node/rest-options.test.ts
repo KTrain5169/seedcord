@@ -1,5 +1,5 @@
 import { SeedcordErrorCode } from '@seedcord/errors';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
 
 import { Seedcord as EdgeSeedcord } from '#src/edge/Seedcord';
 import { Seedcord } from '#src/node/Seedcord';
@@ -8,15 +8,14 @@ import type { HttpConfig, HttpEdgeConfig } from '#src/interfaces/Config';
 
 function config(restOptions?: { timeout: number }): Pick<HttpConfig, 'bot' | 'subscribers'> {
     return {
-        bot: { interactions: { path: null }, commands: { path: null }, ...(restOptions && { restOptions }) },
-        subscribers: { path: null }
+        bot: { ...(restOptions && { restOptions }) }
     };
 }
 
 describe('bot.restOptions', () => {
     afterEach(() => {
         // @ts-expect-error singleton reset between tests
-        EdgeSeedcord.reset();
+        EdgeSeedcord.release();
     });
 
     it('passes only the configured options to the REST client on node', async () => {

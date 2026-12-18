@@ -1,5 +1,5 @@
-import { DiscordAPIError } from '@discordjs/rest';
 import { timestampFromSnowflake } from '@seedcord/utils';
+import { discordErrorOf } from '@seedcord/utils/internal';
 
 import { BuilderComponent } from '#components/Component';
 import { errorReport, jsonAttachment, WebhookSeparator } from '#subscribers/bases/webhookHelpers';
@@ -12,7 +12,7 @@ import type { WebhookReport } from '#subscribers/bases/WebhookLog';
 import type { AllSubscriptions } from '#subscribers/types/Subscriptions';
 
 // no UNKNOWN_EXCEPTION_WEBHOOK_URL disables the reporter with a boot warning
-@Subscribe('unknownException')
+@Subscribe(['unknownException'])
 @WebhookUrl('UNKNOWN_EXCEPTION_WEBHOOK_URL')
 export class UnknownException extends WebhookLog<'unknownException', CoreBase> {
     protected override throttleKey(): string {
@@ -31,7 +31,7 @@ export class UnknownException extends WebhookLog<'unknownException', CoreBase> {
     }
 }
 
-// discord.js puts the api code in the name, as `DiscordAPIError[10062]`
+// discord.js puts the api code in the name as `DiscordAPIError[10062]`
 function nameOf(error: Error): string {
     return error.name === 'Error' ? error.constructor.name : error.name;
 }
@@ -71,11 +71,12 @@ class UnhandledErrorContainer extends BuilderComponent<'container'> {
     }
 
     private addTimestampsIfAvailable(error: Error): void {
-        if (!(error instanceof DiscordAPIError)) return;
+        const url = discordErrorOf(error)?.url;
+        if (url === undefined) return;
 
         const now = Date.now();
 
-        const snowflake = error.url.match(/\/interactions\/(\d+)\//)?.[1];
+        const snowflake = url.match(/\/interactions\/(\d+)\//)?.[1];
         if (!snowflake) return undefined;
 
         const interactionTs = timestampFromSnowflake(snowflake);

@@ -1,5 +1,5 @@
 import { LoggerChannelRegistry } from '@seedcord/logger';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import { Plugin } from '#src/plugin/Plugin';
 import { TestPluginHost } from '#tests/utils/TestPluginHost';
@@ -20,11 +20,11 @@ let sink: FakeSink;
 beforeEach(() => {
     registry.reset();
     sink = new FakeSink();
-    registry.configure({ level: 'trace', sinks: [sink] });
+    registry.configure({ level: 'trace', console: sink });
 });
 
 class Database extends Plugin {
-    public init(): Promise<void> {
+    public override init(): Promise<void> {
         this.logger.info('connected');
         return Promise.resolve();
     }

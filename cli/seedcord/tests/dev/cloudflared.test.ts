@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { findCloudflared, installHint } from '#commands/dev/tunnel/cloudflared';
 
@@ -46,7 +46,7 @@ describe('findCloudflared', () => {
 });
 
 describe('installHint', () => {
-    it('names the package manager for macos and windows', () => {
+    it('suggests the package manager for macos and windows', () => {
         expect(installHint('darwin')).toBe('brew install cloudflared');
         expect(installHint('win32')).toBe('winget install -e --id Cloudflare.cloudflared');
     });

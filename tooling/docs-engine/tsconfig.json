@@ -9,12 +9,11 @@
             "#model/*": ["./src/model/*"],
             "#builders/*": ["./src/builders/*"],
             "#routing/*": ["./src/routing/*"],
-            "#services/*": ["./src/services/*"],
             "#transformers/*": ["./src/transformers/*"],
             "#packages/*": ["./src/packages/*"],
             "#remote/*": ["./src/remote/*"]
         }
     },
-    "include": ["src/**/*.ts", "tests/**/*.ts", "eslint.config.ts", "tsdown.config.ts", "vitest.config.ts"],
+    "include": ["src/**/*.ts", "tests/**/*.ts", "eslint.config.ts", "vite.config.ts"],
     "exclude": ["node_modules", "dist", "generated"]
 }

@@ -12,7 +12,7 @@ interface EntityLookup {
     kind?: string;
 }
 
-// this resolves only against already-loaded models, so the caller must have called setVersion for the package first
+// the caller must have called setVersion for the package first because this resolves only against already-loaded models
 export async function loadEntityModel(
     engine: VersionedDocsEngine,
     manifestPackage: string,
@@ -20,9 +20,9 @@ export async function loadEntityModel(
 ): Promise<EntityModel | null> {
     const node = findEntityNode(engine, {
         manifestPackage,
-        ...(lookup.slug ? { slug: lookup.slug } : {}),
-        ...(lookup.symbol ? { symbol: lookup.symbol } : {}),
-        ...(lookup.qualifiedName ? { qualifiedName: lookup.qualifiedName } : {}),
+        ...(lookup.slug && { slug: lookup.slug }),
+        ...(lookup.symbol && { symbol: lookup.symbol }),
+        ...(lookup.qualifiedName && { qualifiedName: lookup.qualifiedName }),
         kind: lookup.kind ? resolveEntityTone(lookup.kind) : null
     });
 

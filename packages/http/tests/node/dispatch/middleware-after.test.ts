@@ -1,21 +1,19 @@
 import 'reflect-metadata';
 
-import { defineGate, InteractionKind, Notice, RegisterInteractionMiddleware, Silence } from '@seedcord/core';
+import { defineGate, Notice, RegisterInteractionMiddleware, Silence } from '@seedcord/core';
 import { GatedMetadataKey, interactionMiddleware, MiddlewareRegistry } from '@seedcord/core/internal';
 import { Envapter, PortableSource } from 'envapt';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import { InteractionMiddleware } from '#handlers/interaction/InteractionMiddleware';
 import { SlashHandler } from '#handlers/interaction/SlashHandler';
 import { dispatchInteraction } from '#src/dispatch/dispatchInteraction';
 import { testCore } from '#tests/helpers/core';
-import { nullPathConfig, VALID_TOKEN } from '#tests/helpers/fixtures';
+import { folderlessConfig, VALID_TOKEN } from '#tests/helpers/fixtures';
+import { resolvedSlash } from '#tests/helpers/interactions';
 
-import { slashPayload } from './harness';
-
-import type { HandlerConstructor, InteractionMiddlewareConstructor } from '#handlers/constructors';
-import type { ValidInteractionTypes } from '#handlers/interactionTypes';
-import type { DispatchResult } from '@seedcord/core';
+import type { HandlerSlots, InteractionMiddlewareConstructor } from '#handlers/constructors';
+import type { DispatchResult, InteractionKind } from '@seedcord/core';
 import type { ReplyResponse } from '@seedcord/types';
 
 const calls: string[] = [];
@@ -60,17 +58,18 @@ function registry(...ctors: InteractionMiddlewareConstructor[]): MiddlewareRegis
     return middlewares;
 }
 
-async function dispatchThrough(ctor: HandlerConstructor, ...ctors: InteractionMiddlewareConstructor[]): Promise<void> {
+async function dispatchThrough(
+    ctor: HandlerSlots[InteractionKind.Slash],
+    ...ctors: InteractionMiddlewareConstructor[]
+): Promise<void> {
     Envapter.useSource(new PortableSource({}));
-    const core = testCore(nullPathConfig, VALID_TOKEN);
+    const core = testCore(folderlessConfig, VALID_TOKEN);
 
-    const execute = await dispatchInteraction({
-        match: { kind: InteractionKind.Slash, routeId: 'slash:ok', ctor },
-        payload: slashPayload('ok') as ValidInteractionTypes,
+    await dispatchInteraction({
+        resolved: resolvedSlash('ok', ctor),
         core,
         middlewares: registry(...ctors)
     });
-    await execute?.();
 }
 
 beforeEach(() => {
@@ -95,7 +94,7 @@ describe('after() on the http interaction chain', () => {
         expect(results).toEqual([{ outcome: 'handled' }]);
     });
 
-    it('carries the thrown value when the handler throws', async () => {
+    it('passes the thrown value when the handler throws', async () => {
         const boom = new Error('handler exploded');
         class BoomHandler extends SlashHandler<never> {
             execute(): Promise<void> {
@@ -148,7 +147,7 @@ describe('after() on the http interaction chain', () => {
                 super('refused');
             }
 
-            public render(): ReplyResponse {
+            public override render(): ReplyResponse {
                 throw new Error('render exploded');
             }
         }
@@ -164,12 +163,12 @@ describe('after() on the http interaction chain', () => {
         }
         Reflect.defineMetadata(GatedMetadataKey, [refuse], GatedHandler);
 
-        await expect(dispatchThrough(GatedHandler, First)).rejects.toThrow('render exploded');
+        await dispatchThrough(GatedHandler, First);
 
         expect(calls).toContain('First.after');
     });
 
-    it('keeps going when one after() throws', async () => {
+    it('continues when one after() throws', async () => {
         @RegisterInteractionMiddleware({ priority: 3 })
         class Angry extends InteractionMiddleware {
             public execute(): Promise<void> {

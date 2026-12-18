@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vite-plus/test';
 
 import { TypedEventEmitter } from '#src/TypedEventEmitter';
 
@@ -16,7 +16,7 @@ describe('TypedEventEmitter core', () => {
         expect(seen).toEqual([7]);
     });
 
-    it('emit returns false when the event has no listeners', () => {
+    it('emit returns false for an event without listeners', () => {
         const ee = new TypedEventEmitter<Events>();
         expect(ee.emit('pong')).toBe(false);
     });
@@ -41,7 +41,7 @@ describe('TypedEventEmitter core', () => {
         expect(after).not.toHaveBeenCalled();
     });
 
-    it('once fires only on the first emit', () => {
+    it('once listener runs only on the first emit', () => {
         const ee = new TypedEventEmitter<Events>();
         const fn = vi.fn();
         ee.once('ping', fn);
@@ -60,7 +60,7 @@ describe('TypedEventEmitter core', () => {
         expect(fn).not.toHaveBeenCalled();
     });
 
-    it('off removes a once listener by its original reference before it fires', () => {
+    it('off removes a once listener by its original reference before it runs', () => {
         const ee = new TypedEventEmitter<Events>();
         const fn = vi.fn();
         ee.once('ping', fn);
@@ -125,7 +125,7 @@ describe('TypedEventEmitter emit-time mutation', () => {
         expect(count).toBe(1);
     });
 
-    it('a sibling once fires once when a re-entrant emit drains it mid-snapshot', () => {
+    it('a sibling once listener runs once when a re-entrant emit drains it mid-snapshot', () => {
         const ee = new TypedEventEmitter<Events>();
         const b = vi.fn();
         ee.once('ping', (n) => {
@@ -160,11 +160,32 @@ describe('TypedEventEmitter introspection', () => {
         expect(ee.eventNames()).toContain('ping');
     });
 
-    it('prunes the event after a lone once listener fires', () => {
+    it('prunes the event after a lone once listener runs', () => {
         const ee = new TypedEventEmitter<Events>();
         ee.once('ping', vi.fn());
         ee.emit('ping', 1);
         expect(ee.listenerCount('ping')).toBe(0);
         expect(ee.eventNames()).toEqual([]);
+    });
+
+    it('runs onListenerAdded each time a listener is added with on() or once()', () => {
+        class Recorder extends TypedEventEmitter<Events> {
+            public readonly added: [keyof Events, number][] = [];
+
+            protected override onListenerAdded(event: keyof Events): void {
+                this.added.push([event, this.listenerCount(event)]);
+            }
+        }
+        const ee = new Recorder();
+
+        ee.on('ping', vi.fn());
+        ee.once('ping', vi.fn());
+        ee.on('pong', vi.fn());
+
+        expect(ee.added).toEqual([
+            ['ping', 1],
+            ['ping', 2],
+            ['pong', 1]
+        ]);
     });
 });

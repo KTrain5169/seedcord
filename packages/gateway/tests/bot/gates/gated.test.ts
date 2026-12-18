@@ -8,12 +8,12 @@ import {
     MessageContextMenuRoute,
     ModalRoute,
     StringMenuRoute,
-    UserMenuRoute
+    UserMenuRoute,
+    Gated
 } from '@seedcord/core';
 import { GatedMetadataKey } from '@seedcord/core/internal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
-import { Gated } from '#bDecorators/Gated';
 import { EventHandler } from '#handlers/event';
 import { AutocompleteHandler } from '#handlers/interaction/AutocompleteHandler';
 import { ButtonHandler, ModalHandler, StringMenuHandler, UserMenuHandler } from '#handlers/interaction/components';
@@ -210,7 +210,7 @@ class AcceptsOrInteractionEventInteraction extends ButtonHandler<[typeof ProbeId
 }
 void AcceptsOrInteractionEventInteraction;
 
-// @ts-expect-error a slash handler matches neither the button nor the event arm
+// @ts-expect-error a slash handler matches neither the button gate nor the event gate
 @Gated(or(ButtonGate, MessageGate))
 class RejectsOrInteractionEventHandler extends SlashHandler<'gateprobe'> {
     async execute(): Promise<void> {
@@ -377,7 +377,7 @@ class RejectsEventGateHandlerFor extends EventHandler<Events.GuildMemberAdd> {
 }
 void RejectsEventGateHandlerFor;
 
-// @ts-expect-error the handler can fire messageUpdate, which the gate does not cover
+// @ts-expect-error the handler can process messageUpdate, which the gate does not cover
 @Gated(MessageGate)
 class RejectsNarrowEventGateWider extends EventHandler<Events.MessageCreate | Events.MessageUpdate> {
     async execute(): Promise<void> {

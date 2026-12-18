@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 // justified: jsdom under vitest 4 exposes window.localStorage without Storage methods; the store needs a real Storage shim installed before import.
 function installStorageShim(): void {
@@ -9,7 +9,7 @@ function installStorageShim(): void {
         },
         clear: () => data.clear(),
         getItem: (key: string) => (data.has(key) ? (data.get(key) ?? null) : null),
-        key: (index: number) => Array.from(data.keys())[index] ?? null,
+        key: (index: number) => [...data.keys()][index] ?? null,
         removeItem: (key: string) => {
             data.delete(key);
         },
@@ -17,7 +17,7 @@ function installStorageShim(): void {
             data.set(key, String(value));
         }
     };
-    Object.defineProperty(window, 'localStorage', {
+    Object.defineProperty(globalThis, 'localStorage', {
         configurable: true,
         value: shim
     });
@@ -32,7 +32,7 @@ const initialState = useUIStore.getState();
 function resetStore(): void {
     useUIStore.setState(
         {
-            isCommandPaletteOpen: initialState.isCommandPaletteOpen,
+            isMobileNavOpen: initialState.isMobileNavOpen,
             memberAccessLevel: initialState.memberAccessLevel
         },
         false
@@ -40,7 +40,7 @@ function resetStore(): void {
 }
 
 beforeEach(() => {
-    window.localStorage.clear();
+    globalThis.localStorage.clear();
     resetStore();
     vi.spyOn(console, 'info').mockImplementation(() => undefined);
 });
@@ -50,52 +50,32 @@ afterEach(() => {
 });
 
 describe('useUIStore', () => {
-    describe('command palette', () => {
-        it('toggles open state without touching localStorage', () => {
-            const setItem = vi.spyOn(window.localStorage, 'setItem');
-
-            useUIStore.getState().toggleCommandPalette();
-            expect(useUIStore.getState().isCommandPaletteOpen).toBe(true);
-
-            useUIStore.getState().toggleCommandPalette();
-            expect(useUIStore.getState().isCommandPaletteOpen).toBe(false);
-
-            expect(setItem).not.toHaveBeenCalled();
-        });
-
-        it('setCommandPaletteOpen does not write to localStorage', () => {
-            const setItem = vi.spyOn(window.localStorage, 'setItem');
-
-            useUIStore.getState().setCommandPaletteOpen(true);
-
-            expect(setItem).not.toHaveBeenCalled();
-        });
-    });
-
     describe('member access level', () => {
         it('persists memberAccessLevel under docs.memberAccessLevel', () => {
-            const setItem = vi.spyOn(window.localStorage, 'setItem');
+            const setItem = vi.spyOn(globalThis.localStorage, 'setItem');
 
             useUIStore.getState().setMemberAccessLevel('public');
 
             expect(setItem).toHaveBeenCalledWith('docs.memberAccessLevel', 'public');
-            expect(window.localStorage.getItem('docs.memberAccessLevel')).toBe('public');
+            expect(globalThis.localStorage.getItem('docs.memberAccessLevel')).toBe('public');
         });
 
         it('preserves unrelated fields when memberAccessLevel changes', () => {
+            useUIStore.setState({ isMobileNavOpen: true });
+
             useUIStore.getState().setMemberAccessLevel('public');
 
             const snapshot = useUIStore.getState();
             expect(snapshot.memberAccessLevel).toBe('public');
-            expect(snapshot.isCommandPaletteOpen).toBe(false);
+            expect(snapshot.isMobileNavOpen).toBe(true);
         });
     });
 
     describe('hydration', () => {
         it('does not read from localStorage on getState; prior entries do not override defaults', async () => {
-            window.localStorage.setItem('docs.memberAccessLevel', 'public');
+            globalThis.localStorage.setItem('docs.memberAccessLevel', 'public');
 
-            const getItem = vi.spyOn(window.localStorage, 'getItem');
+            const getItem = vi.spyOn(globalThis.localStorage, 'getItem');
 
             vi.resetModules();
             const { useUIStore: freshStore } = await import('#store/ui');

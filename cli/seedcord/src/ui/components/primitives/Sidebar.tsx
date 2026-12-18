@@ -57,6 +57,10 @@ function tunnelValue(status: TunnelStatus): string {
     return status === 'live' || status === 'lost' ? status : `${status}…`;
 }
 
+function portValue(port: number | false): string {
+    return port === false ? 'off' : String(port);
+}
+
 function transportLabel({ name }: DevTransport): string {
     return name.replace('@seedcord/', '');
 }
@@ -76,7 +80,8 @@ export function statusFacts(state: DevState, uptimeMs: number | null, withTarget
                   value: withTarget ? `v${transport.version} · ${transport.target}` : `v${transport.version}`
               },
         uptimeMs === null ? null : { label: 'up', value: formatUptime(uptimeMs) },
-        port === null ? null : { label: 'port', value: String(port) }, // only the http host reports one
+        // null until the bot reports its endpoints
+        port === null ? null : { label: 'port', value: portValue(port) },
         tunnel === null ? null : { label: 'tunnel', value: tunnelValue(tunnel) },
         { label: 'logs', value: LOG_DIR }
     ];
@@ -92,7 +97,7 @@ interface StatusBlockProps {
 export function StatusBlock({ state, uptimeMs, withTarget }: StatusBlockProps): ReactElement {
     return (
         <Box flexDirection="column">
-            <StatusBadge phase={state.phase} animate={state.idleAnimation} />
+            <StatusBadge state={state} animate={state.idleAnimation} />
             {state.status ? <Text wrap="truncate">{state.status}</Text> : null}
             {statusFacts(state, uptimeMs, withTarget).map((fact) => (
                 <Meta key={fact.label} label={fact.label} value={fact.value} />
@@ -144,7 +149,7 @@ export function Sidebar({
             <Box flexShrink={0}>
                 <Banner version={version} />
             </Box>
-            {/* compact has no room for the status beside the open chips */}
+            {/* compact doesn't have room for the status beside the open chips */}
             {view === 'shown' ? null : (
                 <Box flexShrink={0} marginTop={1}>
                     <StatusBlock state={state} uptimeMs={uptimeMs} withTarget />

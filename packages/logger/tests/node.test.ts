@@ -8,10 +8,17 @@ import { SeedcordErrorCode } from '@seedcord/errors';
 import { stripAnsi } from '@seedcord/utils';
 import { setBuiltFiles, setDevFiles } from '@seedcord/utils/internal';
 import { Envapter } from 'envapt';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { LoggerChannelRegistry } from '#src/LoggerChannelRegistry';
-import { formatBody, formatPretty, installNodeDefaults, WinstonConsoleSink, WinstonFileSink } from '#src/node';
+import {
+    formatBody,
+    formatPretty,
+    installNodeConsole,
+    installNodeDefaults,
+    WinstonConsoleSink,
+    WinstonFileSink
+} from '#src/node';
 
 import type { ILogSink, LogRecord } from '@seedcord/types';
 
@@ -44,6 +51,8 @@ async function listWhenWritten(dir: string, timeoutMs = 2000): Promise<string[]>
 
 const plain = (value: string): string => stripAnsi(value);
 
+const DIM = `${String.fromCharCode(27)}[2m`;
+
 // a script without a bot config logs under logs/ in its working folder
 function workingFolder(): Disposable & { logs: string } {
     const dir = mkdtempDisposableSync(join(tmpdir(), 'seedcord-logger-'));
@@ -62,6 +71,38 @@ function inDevelopment(): Disposable {
     return { [Symbol.dispose]: () => spy.mockRestore() };
 }
 
+function atTerminal(isTTY: boolean): Disposable {
+    const { stdin, stdout, columns } = {
+        stdin: process.stdin.isTTY,
+        stdout: process.stdout.isTTY,
+        columns: process.stdout.columns
+    };
+    process.stdin.isTTY = isTTY;
+    process.stdout.isTTY = isTTY;
+    process.stdout.columns = 80;
+    // the suite itself can run on a CI runner
+    vi.stubEnv('CI', '');
+    vi.stubEnv('GITHUB_ACTIONS', '');
+    return {
+        [Symbol.dispose]: () => {
+            vi.unstubAllEnvs();
+            process.stdin.isTTY = stdin;
+            process.stdout.isTTY = stdout;
+            process.stdout.columns = columns;
+        }
+    };
+}
+
+function consoleOutputOf(overrides: Partial<LogRecord>): string {
+    // winston's console transport writes to console._stdout, which vitest swaps out
+    const { _stdout } = console as unknown as { _stdout: NodeJS.WriteStream };
+    const write = vi.spyOn(_stdout, 'write').mockReturnValue(true);
+    registry.dispatch(record(overrides));
+    const output = write.mock.calls.map(([chunk]) => String(chunk)).join('');
+    write.mockRestore();
+    return output;
+}
+
 // the slot the entry of a built bot fills before anything imports seedcord
 function asBuiltBot({ root, configFile }: { root: string; configFile: string }): Disposable {
     return setBuiltFiles({
@@ -70,6 +111,7 @@ function asBuiltBot({ root, configFile }: { root: string; configFile: string }):
         listed: [],
         skippedFolders: [],
         folders: [],
+        emojis: [],
         modules: {},
         listedFiles: {}
     });
@@ -81,7 +123,7 @@ const registry = LoggerChannelRegistry.instance;
 afterEach(() => registry.reset());
 
 describe('formatPretty', () => {
-    it('interpolates args and carries level, label, and message', () => {
+    it('interpolates args and sets level, label, and message', () => {
         const line = plain(formatPretty(record({ message: 'user %s scored %d', args: ['bob', 42] })));
         expect(line).toContain('info');
         expect(line).toContain('Bot');
@@ -158,8 +200,35 @@ describe('winston sinks', () => {
         expect(() => sink.onLog(record({ message: 'hi', args: [{ a: 1 }] }))).not.toThrow();
     });
 
+    it.each([
+        ['json', 'task'],
+        ['json-ansi', `${DIM}task`]
+    ] as const)('the %s console format writes the message as %j and an error once, in stack', (format, message) => {
+        registry.configure({ console: new WinstonConsoleSink({ format }) });
+
+        const line = JSON.parse(consoleOutputOf({ message: `${DIM}task`, args: [new TypeError('boom')] })) as object;
+
+        expect(line).toMatchObject({ message, stack: expect.stringContaining('TypeError: boom') as unknown });
+        expect(line).not.toHaveProperty('extras');
+    });
+
+    it.each([
+        ['installNodeConsole', installNodeConsole],
+        ['installNodeDefaults', installNodeDefaults]
+    ])('configure without console falls back to the node console once %s has run', (_name, install) => {
+        install();
+        registry.configure({ level: 'trace' });
+        const objectSink = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+
+        const output = consoleOutputOf({ message: 'after teardown' });
+
+        expect(objectSink).not.toHaveBeenCalled();
+        expect(plain(output)).toContain('after teardown');
+        objectSink.mockRestore();
+    });
+
     it('the console sink stops writing once its stdout closes', async () => {
-        const child = spawn(process.execPath, ['--import', 'tsx', LOGS_TO_STDOUT], {
+        const child = spawn(process.execPath, ['--import', 'vite-plus/register', LOGS_TO_STDOUT], {
             stdio: ['ignore', 'pipe', 'pipe']
         });
         await once(child.stdout, 'data');
@@ -181,7 +250,17 @@ describe('winston sinks', () => {
         expect(content).toContain('events');
     });
 
-    it('the json sink stamps the record timestamp as ISO, not the format-time now', async () => {
+    it('closing the registry waits until the file sink has written its last line', async () => {
+        using folder = workingFolder();
+        registry.configure({ sinks: [new WinstonFileSink({ filename: 'last.log', format: 'json' })] });
+
+        for (let line = 0; line < 500; line++) registry.dispatch(record({ message: `line ${String(line)}` }));
+        await registry.close();
+
+        expect(readFileSync(join(folder.logs, 'last.log'), 'utf8')).toContain('line 499');
+    });
+
+    it('the json sink stamps the record timestamp as ISO', async () => {
         using folder = workingFolder();
         using sink = new WinstonFileSink({ filename: 'ts.log', format: 'json' });
 
@@ -274,11 +353,6 @@ describe('winston sinks', () => {
         const content = await readWhenWritten(join(folder.logs, 'scoped.log'));
         expect(content).toContain('scoped-write');
     });
-
-    it('marks node sinks with node: true', () => {
-        expect(new WinstonConsoleSink().node).toBe(true);
-        expect(new WinstonFileSink({ filename: 'x.log' }).node).toBe(true);
-    });
 });
 
 describe('installNodeDefaults', () => {
@@ -315,31 +389,73 @@ describe('installNodeDefaults', () => {
         expect(captured.map((r) => r.message)).toEqual(['kept']);
     });
 
-    it('replaces the config sinks when overrides provide them', () => {
+    it('replaces the node console when overrides provide one', () => {
         const seen: LogRecord[] = [];
-        const sink: ILogSink = { kind: 'console', onLog: (r) => void seen.push(r) };
-        installNodeDefaults({ sinks: [sink] });
+        installNodeDefaults({ console: { kind: 'console', onLog: (r) => void seen.push(r) } });
 
         registry.dispatch(record({ level: 'error', message: 'to-custom' }));
         expect(seen.map((r) => r.message)).toContain('to-custom');
     });
 
-    it('skips the default file sink when overrides provide sinks', () => {
+    it('writes the sinks in sinks next to the development log file', async () => {
+        using _dev = inDevelopment();
+        using folder = workingFolder();
+        const seen: LogRecord[] = [];
+
+        installNodeDefaults({ console: false, sinks: [{ kind: 'capture', onLog: (r) => void seen.push(r) }] });
+        registry.dispatch(record({ message: 'to both' }));
+        await registry.close();
+
+        expect(seen.map((r) => r.message)).toEqual(['to both']);
+        expect(await listWhenWritten(folder.logs)).toHaveLength(1);
+    });
+
+    it('writes to the file sink passed as file in place of the development log file', async () => {
         using _dev = inDevelopment();
         using folder = workingFolder();
 
-        installNodeDefaults({ sinks: [{ kind: 'console', onLog: () => undefined }] });
+        installNodeDefaults({ console: false, file: new WinstonFileSink({ filename: 'mine.log', format: 'json' }) });
+        registry.dispatch(record({ message: 'only mine' }));
+        await registry.close();
+
+        expect(await listWhenWritten(folder.logs)).toEqual(['mine.log']);
+    });
+
+    it('skips the development log file with file: false', async () => {
+        using _dev = inDevelopment();
+        using folder = workingFolder();
+
+        installNodeDefaults({ console: false, file: false });
+        registry.dispatch(record({ message: 'nowhere' }));
+        await registry.close();
 
         expect(existsSync(folder.logs)).toBe(false);
     });
 
-    it('creates no log file until a record is logged, so repeated bootstraps leave no orphans', async () => {
+    it('picks the console format from the environment and the terminal', () => {
+        using _folder = workingFolder();
+        using _piped = atTerminal(false);
+        const printed = (): unknown => JSON.parse(consoleOutputOf({ message: `${DIM}task` }));
+
+        installNodeDefaults();
+        expect(printed()).toMatchObject({ message: 'task' });
+
+        using _dev = inDevelopment();
+        installNodeDefaults();
+        expect(printed()).toMatchObject({ message: `${DIM}task` });
+
+        using _terminal = atTerminal(true);
+        installNodeDefaults();
+        expect(plain(consoleOutputOf({ message: 'task' }))).toContain('[info');
+    });
+
+    it("doesn't create a log file until a record is logged, so repeated bootstraps leave zero orphans", async () => {
         using _dev = inDevelopment();
         using folder = workingFolder();
 
         installNodeDefaults();
         installNodeDefaults();
-        // the eager File transport opens its stream on the next tick, so wait past it before asserting
+        // wait past the next tick before asserting because the eager File transport opens its stream then
         await new Promise((resolve) => setTimeout(resolve, 100));
 
         expect(existsSync(folder.logs) ? readdirSync(folder.logs) : []).toEqual([]);

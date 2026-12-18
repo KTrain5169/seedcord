@@ -12,6 +12,7 @@ import type { LogRow } from '#ui/logRows';
 import type { FilterView } from '#ui/Screen';
 import type { DevState, DevStore } from '#ui/stores/DevStore';
 import type { Key } from 'ink';
+import type { Promisable } from 'type-fest';
 
 type FilterChange = <ItemT>(prev: ReadonlySet<ItemT>, item: ItemT, all: readonly ItemT[]) => ReadonlySet<ItemT>;
 
@@ -41,10 +42,11 @@ interface HotkeyContext {
     readonly cycleDetails: () => void;
     readonly cursor: FilterCursor;
     readonly setCursor: (next: FilterCursor) => void;
-    readonly onQuit?: (() => Promise<void> | void) | undefined;
-    readonly onDisconnect?: (() => Promise<void> | void) | undefined;
-    readonly onRestart?: (() => Promise<void> | void) | undefined;
-    readonly onRefreshCommands?: ((shouldRefresh: boolean) => Promise<void> | void) | undefined;
+    readonly onQuit?: (() => Promisable<void>) | undefined;
+    readonly onDisconnect?: (() => Promisable<void>) | undefined;
+    readonly onRestart?: (() => Promisable<void>) | undefined;
+    readonly onCodegen?: (() => void) | undefined;
+    readonly onRefreshCommands?: ((shouldRefresh: boolean) => Promisable<void>) | undefined;
 }
 
 type KeyGate = Pick<HotkeyContext, 'state' | 'interactive' | 'filterView' | 'canToggleRail'>;
@@ -103,6 +105,7 @@ const disconnect: Action = (ctx) => {
     void ctx.onDisconnect?.();
 };
 const restart: Action = (ctx) => void ctx.onRestart?.();
+const codegen: Action = (ctx) => ctx.onCodegen?.();
 const clearLogs: Action = (ctx) => {
     LogStore.instance.clear();
     ctx.scroll.toBottom();
@@ -117,7 +120,7 @@ const pageDown: Action = (ctx) => ctx.scroll.pageDown();
 const toTop: Action = (ctx) => ctx.scroll.toTop();
 const toBottom: Action = (ctx) => ctx.scroll.toBottom();
 
-// in ink's raw mode, ctrl-c arrives as a keypress with no SIGINT
+// in ink's raw mode, ctrl-c arrives as a keypress without a SIGINT
 const KEYMAP = {
     [CONFIRMS.quit.key]: { confirm: 'quit', run: quit },
     [CONFIRMS.disconnect.key]: { confirm: 'disconnect', when: canDisconnect, run: disconnect },
@@ -141,6 +144,7 @@ const KEYMAP = {
     end: { run: toBottom },
     q: { run: quit },
     r: { when: sessionOpen, run: restart },
+    g: { when: sessionOpen, run: codegen },
     d: { when: canDisconnect, run: disconnect },
     c: { when: sessionOpen, run: clearLogs }
 } satisfies Record<string, Binding>;
@@ -169,24 +173,24 @@ function isLive(binding: Binding, gate: KeyGate): boolean {
     return binding.when?.(gate) ?? true;
 }
 
-export function sessionKeyIsLive(id: 'r' | 'd' | 'c', gate: SessionGate): boolean {
+export function sessionKeyIsLive(id: 'r' | 'g' | 'd' | 'c', gate: SessionGate): boolean {
     return KEYMAP[id].when(gate);
 }
 
 // r and d abort startup.
 // CommandRegistry stops waiting on an aborted deploy
-export function acceptsSessionKeys(state: Pick<DevState, 'phase' | 'isBusy' | 'restartRequired'>): boolean {
-    return !state.isBusy || state.restartRequired || state.phase === 'starting';
+export function acceptsSessionKeys(state: Pick<DevState, 'phase' | 'isBusy' | 'changeNeeds'>): boolean {
+    return !state.isBusy || state.changeNeeds === 'restart' || state.phase === 'starting';
 }
 
 export function dispatchHotkey(ctx: HotkeyContext): void {
     const found = BINDINGS.get(keyIdOf(ctx.input, ctx.key));
     const binding = found && isLive(found, ctx) ? found : undefined;
 
-    if (binding?.confirm && ctx.state.armed !== binding.confirm) {
-        ctx.store.setArmed(binding.confirm);
+    if (binding?.confirm && ctx.state.pendingConfirm !== binding.confirm) {
+        ctx.store.setPendingConfirm(binding.confirm);
         return;
     }
-    if (ctx.state.armed !== null) ctx.store.setArmed(null);
+    if (ctx.state.pendingConfirm !== null) ctx.store.setPendingConfirm(null);
     binding?.run(ctx);
 }

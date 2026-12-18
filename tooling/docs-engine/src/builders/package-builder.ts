@@ -1,9 +1,9 @@
 import path from 'node:path';
 
 import { RuntimeBuild } from '@seedcord/docs-generator/runtime-build';
+import { DocKind } from '@seedcord/docs-search';
 
 import { ApiAdapter } from '#model/ApiAdapter';
-import { DocKind } from '#model/kinds';
 import { PackageTree, type AdapterEntry } from '#model/PackageTree';
 import { PackageDirectory } from '#src/PackageDirectory';
 import { inlineTypeToText, sigPartsToText } from '#transformers/signature-renderer';
@@ -14,13 +14,13 @@ import type {
     DocManifestPackage,
     DocNode,
     DocPackageModel,
-    DocSearchEntry,
     DocSignature,
     InlineType,
     RenderedSignature,
     SigPart
 } from '#src/types';
 import type { ApiModel } from '@microsoft/api-extractor-model';
+import type { DocSearchEntry } from '@seedcord/docs-search';
 
 function buildIndexes(root: DocNode, manifest: DocManifestPackage): DocIndexes {
     const byId = new Map<number, DocNode>();
@@ -38,7 +38,7 @@ function buildIndexes(root: DocNode, manifest: DocManifestPackage): DocIndexes {
             byQName.set(new RuntimeBuild(condition).withCondition(node.qualifiedName), node);
         }
 
-        // Forgotten (referenced-only) declarations and @internal-tagged nodes stay resolvable as link
+        // Forgotten (referenced-only) declarations and @internal-tagged nodes are still resolvable as link
         // targets via the maps above, but are kept out of the sidebar (byKind) and search so both show
         // only the package's real public exports (the two-tier model). A non-searchable parent's
         // children inherit the exclusion even though the adapter marks each child isExported.
@@ -59,6 +59,17 @@ function buildIndexes(root: DocNode, manifest: DocManifestPackage): DocIndexes {
     visit(root, true);
 
     return { byId, bySlug, byQName, byKind, search };
+}
+
+const SENTENCE_END = /^.*?(?:(?<!\b(?:[Ee]\.g|[Ii]\.e|etc|vs)|^\d+)[.!?](?=\s|$)|\betc\.(?=\s+[A-Z]|$))/;
+
+function firstSentence(summary: string): string {
+    const paragraph =
+        summary
+            .split(/\n\s*\n/, 1)[0]
+            ?.replaceAll(/\s+/g, ' ')
+            .trim() ?? '';
+    return SENTENCE_END.exec(paragraph)?.[0] ?? paragraph;
 }
 
 function createSearchEntry(node: DocNode, manifest: DocManifestPackage, condition?: string): DocSearchEntry {
@@ -84,7 +95,7 @@ function createSearchEntry(node: DocNode, manifest: DocManifestPackage, conditio
         qualifiedName: node.qualifiedName,
         packageName: node.packageName,
         kind: node.kind,
-        summary: summary || null,
+        summary: firstSentence(summary) || null,
         tokens
     };
 
@@ -273,7 +284,7 @@ export function buildPackageFromApi(
     return buildPackageFromModel(pkg, PackageTree.build(new ApiAdapter(pkg, model), entries));
 }
 
-// buildPackageFromApi runs this after adapting, and the remote project.json loader reuses it directly with no AE adapter.
+// buildPackageFromApi runs this after adapting, and the remote project.json loader reuses it directly without an AE adapter.
 export function buildPackageFromModel(pkg: DocManifestPackage, root: DocNode): DocPackageModel {
     const indexes = buildIndexes(root, pkg);
     const listed = [...indexes.byKind.values()].flat();

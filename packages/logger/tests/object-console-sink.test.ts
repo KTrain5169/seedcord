@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { ObjectConsoleSink } from '#src/ObjectConsoleSink';
 
@@ -28,16 +28,28 @@ describe('ObjectConsoleSink', () => {
         expect(cap.payload().message).toBe('user bob scored 42');
     });
 
+    it('keeps the fraction on %d and truncates on %i, like util.format', () => {
+        const cap = capture();
+        new ObjectConsoleSink().onLog(record({ message: '%d %i', args: [3.7, 3.7] }));
+        expect(cap.payload().message).toBe('3.7 3');
+    });
+
     it('interpolates %f, %o, and the no-arg %%', () => {
         const cap = capture();
         new ObjectConsoleSink().onLog(record({ message: 'ratio %f obj %o pct %%', args: [0.5, { a: 1 }] }));
-        expect(cap.payload().message).toBe('ratio 0.5 obj {"a":1} pct %');
+        expect(cap.payload().message).toBe('ratio 0.5 obj { a: 1 } pct %');
     });
 
-    it('keeps an array arg in the args field', () => {
+    it('keeps an array, a Date, and a class instance in the args field', () => {
+        class Point {
+            public constructor(public readonly x: number) {}
+        }
         const cap = capture();
-        new ObjectConsoleSink().onLog(record({ message: 'list', args: [[1, 2, 3]] }));
-        expect(cap.payload().args).toEqual([[1, 2, 3]]);
+        new ObjectConsoleSink().onLog(record({ message: 'list', args: [[1, 2, 3], new Date(0), new Point(4)] }));
+
+        const payload = cap.payload();
+        expect(payload.args).toEqual([[1, 2, 3], '1970-01-01T00:00:00.000Z', { x: 4 }]);
+        expect(payload.x).toBeUndefined();
     });
 
     it('merges a trailing object arg into top-level fields', () => {
@@ -101,7 +113,7 @@ describe('ObjectConsoleSink', () => {
         expect(error.omittedErrors).toBe(4);
     });
 
-    it('survives an aggregate whose members reach itself', () => {
+    it('renders an aggregate whose members reach itself without throwing', () => {
         const cap = capture('error');
         const cyclic = new AggregateError([], 'loops');
         cyclic.errors.push(cyclic);
@@ -139,7 +151,7 @@ describe('ObjectConsoleSink', () => {
         expect((payload.error as Record<string, unknown>).message).toBe('boom');
     });
 
-    it('carries the base record fields', () => {
+    it('writes the base record fields', () => {
         const cap = capture('warn');
         new ObjectConsoleSink().onLog(record({ level: 'warn', message: 'hi', label: 'Bot', channel: 'events' }));
         expect(cap.payload()).toMatchObject({ level: 'warn', label: 'Bot', channel: 'events' });
@@ -152,13 +164,13 @@ describe('ObjectConsoleSink', () => {
         expect(cap.payload().timestamp).toBe(new Date(ts).toISOString());
     });
 
-    it('survives a BigInt without throwing', () => {
+    it('renders a BigInt without throwing', () => {
         const cap = capture();
         expect(() => new ObjectConsoleSink().onLog(record({ message: 'big', args: [{ id: 10n }] }))).not.toThrow();
         expect(cap.payload().id).toBe('10');
     });
 
-    it('survives a circular reference without throwing', () => {
+    it('renders a circular reference without throwing', () => {
         const cap = capture();
         const circular: Record<string, unknown> = { name: 'loop' };
         circular.self = circular;

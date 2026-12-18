@@ -1,12 +1,13 @@
-import { mkdtempDisposableSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempDisposableSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { onTestFinished } from 'vitest';
+import { onTestFinished } from 'vite-plus/test';
 
 import { ProjectLoader } from '#core/config/ProjectLoader';
 import { realPath } from '#core/project/realPath';
 import { ShellMode } from '#src/core/ShellMode';
+import { emptyModuleGraph } from '#tests/emptyModuleGraph';
 
 import type { ResolvedSeedcordConfig } from '#core/config/schema';
 import type { OpenModules } from '#core/modules/ModuleLoader';
@@ -22,6 +23,12 @@ export async function openProject(loader: ProjectLoader, projectDir: string): Pr
 export function tempProject(): string {
     const projectDir = mkdtempDisposableSync(join(tmpdir(), 'seedcord-config-'));
     onTestFinished(() => projectDir.remove());
+    mkdirSync(join(projectDir.path, 'node_modules'));
+    symlinkSync(
+        join(import.meta.dirname, '../../../node_modules/envapt'),
+        join(projectDir.path, 'node_modules/envapt'),
+        'junction'
+    );
     // tmpdir() sits under a symlink on mac and uses an 8.3 short name on the windows runner
     return realPath(projectDir.path);
 }
@@ -40,6 +47,7 @@ export function stubModulesExporting(config: unknown): StubModules {
         return Promise.resolve({
             // justified: the only module a ProjectLoader imports through this stub is the config
             importModule: <TModule = unknown>(): Promise<TModule> => Promise.resolve({ default: config } as TModule),
+            ...emptyModuleGraph,
             [Symbol.asyncDispose]: () => {
                 loader.closed = true;
                 return Promise.resolve();

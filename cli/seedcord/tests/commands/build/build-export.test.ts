@@ -1,8 +1,9 @@
+import { spawnSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { build } from 'vite';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vite-plus/test';
 
 import { targetBuildFor } from '#commands/build/builder/targetBuildFor';
 import { runProjectTsc } from '#core/modules/runProjectTsc';
@@ -13,6 +14,7 @@ import { fixtureCopy, GATEWAY_BOT, HTTP_BOT } from './fixtureCopy';
 import { quickBuildRunner } from './quickBuildRunner';
 import { smoke } from './smoke';
 
+import type { NextCommand } from '#commands/build/builder/TargetBuild';
 import type { BuildStep } from '#commands/build/BuildRunner';
 import type { Steps } from '#core/output/Steps';
 
@@ -83,6 +85,7 @@ async function writeExportProject(
 
 describe('seedcord build without build.start on an http bot', () => {
     let projectDir = '';
+    let nextCommands: NextCommand[] = [];
 
     beforeAll(async () => {
         await using cleanup = new AsyncDisposableStack();
@@ -91,18 +94,33 @@ describe('seedcord build without build.start on an http bot', () => {
         const botFile = join(projectDir, 'src/bot.ts');
         const source = await readFile(botFile, 'utf8');
         await writeFile(botFile, source.replace('port: 0', 'port: false'));
-        await quickBuildRunner().run(projectDir);
+        ({ nextCommands } = await quickBuildRunner().run(projectDir));
         const owned = cleanup.move();
         return () => owned.disposeAsync();
-    }, 120_000);
+    });
+
+    it('points at build.start in the summary', () => {
+        expect(nextCommands.flat().join(' ')).toContain('build.start');
+    });
 
     it("serves the bot through the fetch of a plain node server's own port", async () => {
         const output = await smoke('http', process.execPath, [join(projectDir, 'server.mjs')]);
 
         expect(output).toContain('fixture:text hello from the text table');
-    }, 120_000);
+        expect(output).not.toContain('only exports your bot');
+    });
 
-    it('still loads its folders once a bundler leaves import.meta.dirname undefined', async () => {
+    it('warns when you run dist/index.mjs itself because nothing starts the bot', () => {
+        const { status, stderr } = spawnSync(process.execPath, [join(projectDir, 'dist/index.mjs')], {
+            encoding: 'utf8',
+            timeout: 60_000
+        });
+
+        expect(status, stderr).toBe(0);
+        expect(stderr).toContain('only exports your bot');
+    });
+
+    it('still loads its folders once a bundler replaces import.meta.dirname with undefined', async () => {
         const outDir = join(projectDir, 'bundled');
         await build({
             configFile: false,
@@ -114,7 +132,7 @@ describe('seedcord build without build.start on an http bot', () => {
         const output = await smoke('http', process.execPath, [join(outDir, 'server.js')]);
 
         expect(output).toContain('fixture:text hello from the text table');
-    }, 120_000);
+    });
 
     it('types the default export of dist/index.mjs for an app that imports it', async () => {
         await writeFile(join(projectDir, 'app.mts'), TYPED_APP);
@@ -123,7 +141,7 @@ describe('seedcord build without build.start on an http bot', () => {
 
         expect(result.stdout + result.stderr).toBe('');
         expect(result.exitCode).toBe(0);
-    }, 120_000);
+    });
 });
 
 describe('seedcord build without build.start on a gateway bot', () => {
@@ -147,7 +165,7 @@ describe('seedcord build without build.start on a gateway bot', () => {
         await quickBuildRunner(targetBuildFor, new ShellMode(), recording).run(projectDir);
         const owned = cleanup.move();
         return () => owned.disposeAsync();
-    }, 120_000);
+    });
 
     it('writes the types in a step after the bundle', () => {
         expect(labels.slice(-2)).toEqual(['bundle', 'write types']);
@@ -157,11 +175,11 @@ describe('seedcord build without build.start on a gateway bot', () => {
         const output = await smoke('gateway', process.execPath, [join(projectDir, 'server.mjs')]);
 
         expect(output).toContain('fixture:env beside the config');
-    }, 120_000);
+    });
 
     it('reads the .env beside the config when the app imports seedcord before the bot', async () => {
         const output = await smoke('gateway', process.execPath, [join(projectDir, 'seedcord-first.mjs')]);
 
         expect(output).toContain('fixture:env beside the config');
-    }, 120_000);
+    });
 });

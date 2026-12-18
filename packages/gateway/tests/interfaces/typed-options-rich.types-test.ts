@@ -1,4 +1,4 @@
-import { expectTypeOf } from 'vitest';
+import { expectTypeOf } from 'vite-plus/test';
 
 import type { SlashOptions } from '#inputs/SlashOptions';
 import type {
@@ -64,7 +64,7 @@ declare module '@seedcord/core' {
             };
             cache: 'cached';
         };
-        // a DM can reach this one, so every resolved getter widens to include the raw payload
+        // every resolved getter widens to include the raw payload because a DM can reach this one
         askDm: {
             options: {
                 who: { kind: 'user'; required: true };
@@ -166,7 +166,7 @@ function rawCacheVariant(options: SlashOptions<'report', 'raw'>): void {
     >();
 }
 
-function mentionableHasMemberArm(options: SlashOptions<'purge'>): void {
+function mentionableIncludesGuildMember(options: SlashOptions<'purge'>): void {
     expectTypeOf(options.getMentionable('anyone')).extract<GuildMember>().toEqualTypeOf<GuildMember>();
     expectTypeOf(options.getMentionable('anyone')).not.toEqualTypeOf<Role | User>();
     expectTypeOf(options.getUser('who')).not.toEqualTypeOf<GuildMember | Role | User>();
@@ -174,7 +174,7 @@ function mentionableHasMemberArm(options: SlashOptions<'purge'>): void {
 
 function onlyPresentKindGetters(options: SlashOptions<'flag'>): void {
     expectTypeOf(options.getString('reason')).toEqualTypeOf<string>();
-    // route has no user option, so getMember and getUser do not exist
+    // getMember and getUser do not exist because route doesn't declare a user option
     // @ts-expect-error getMember is absent without a user option
     void options.getMember;
     // @ts-expect-error getUser is absent without a user option
@@ -223,7 +223,7 @@ void memberAlwaysNullable;
 void channelIsWide;
 void channelNarrowsToDeclaredTypes;
 void rawCacheVariant;
-void mentionableHasMemberArm;
+void mentionableIncludesGuildMember;
 void onlyPresentKindGetters;
 void unknownNameRejected;
 void wrongKindRejected;

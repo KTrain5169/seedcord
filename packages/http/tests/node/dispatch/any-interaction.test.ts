@@ -1,35 +1,40 @@
 import 'reflect-metadata';
 
-import { interactionMiddleware, MiddlewareRegistry } from '@seedcord/core/internal';
+import { CustomId } from '@seedcord/core';
+import { emptyRouteMaps, interactionMiddleware, MiddlewareRegistry } from '@seedcord/core/internal';
 import { Envapter, PortableSource } from 'envapt';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
 
-import { emptyRouteMaps } from '#src/dispatch/resolve';
-import { buildEngine } from '#src/engine';
+import { routesOf } from '#src/dispatch/resolve';
+import { InteractionEngine } from '#src/InteractionEngine';
 import { testCore } from '#tests/helpers/core';
 import { createSigner } from '#tests/helpers/ed25519';
-import { nullPathConfig, VALID_TOKEN } from '#tests/helpers/fixtures';
+import { folderlessConfig, VALID_TOKEN } from '#tests/helpers/fixtures';
 
 import { signedRequest, slashPayload } from './harness';
 
 import type { InteractionMiddlewareConstructor } from '#handlers/constructors';
 import type { SubscriptionData } from '@seedcord/core';
+import type { CustomIdMatcher } from '@seedcord/types';
 
-async function published(payload: object): Promise<SubscriptionData<'anyInteraction'>[]> {
+async function published(
+    payload: object,
+    ignoreCustomIds: CustomIdMatcher[] = []
+): Promise<SubscriptionData<'anyInteraction'>[]> {
     const signer = await createSigner();
     Envapter.useSource(new PortableSource({ DISCORD_BOT_TOKEN: VALID_TOKEN }));
 
-    const core = testCore(nullPathConfig, VALID_TOKEN);
+    const core = testCore(folderlessConfig, VALID_TOKEN);
     const seen: SubscriptionData<'anyInteraction'>[] = [];
     core.bus.on('anyInteraction', (data) => seen.push(data));
 
-    const handle = buildEngine(
+    const engine = new InteractionEngine(
         core,
-        emptyRouteMaps(),
+        routesOf(emptyRouteMaps(), { ignoreCustomIds }),
         new MiddlewareRegistry<InteractionMiddlewareConstructor>(interactionMiddleware),
         signer.publicKeyHex
     );
-    await handle(await signedRequest(signer, payload));
+    await engine.handle(await signedRequest(signer, payload));
     return seen;
 }
 
@@ -45,7 +50,18 @@ describe('anyInteraction from the http engine', () => {
         expect(seen[0]?.interaction).toMatchObject({ id: 'int-1', type: 2 });
     });
 
-    it('publishes nothing for a ping', async () => {
+    it('publishes a click that ignoreCustomIds lists, so other code can answer it', async () => {
+        const poll = new CustomId('poll').str('pollId');
+        const click = {
+            ...slashPayload('anything'),
+            type: 3,
+            data: { component_type: 2, custom_id: poll.encode({ pollId: 'p1' }) }
+        };
+
+        expect(await published(click, [poll])).toHaveLength(1);
+    });
+
+    it('skips the publish for a ping', async () => {
         expect(await published({ type: 1, id: 'ping-1', application_id: 'app-1', token: 'tok' })).toHaveLength(0);
     });
 });

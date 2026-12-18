@@ -1,18 +1,20 @@
 {
     "name": "@seedcord/docs-engine",
-    "version": "0.3.2",
-    "engines": {
-        "node": ">=24.11",
-        "bun": ">=1.4.2"
-    },
+    "version": "0.3.3-rc.0",
     "private": true,
     "description": "Documentation parser, renderer, and explorer for Seedcord",
-    "type": "module",
     "repository": {
         "type": "git",
         "url": "https://github.com/seedcord/seedcord.git",
         "directory": "tooling/docs-engine"
     },
+    "files": [
+        "dist",
+        "src",
+        "package.json",
+        "README.md"
+    ],
+    "type": "module",
     "types": "./dist/index.d.mts",
     "exports": {
         ".": {
@@ -35,37 +37,33 @@
         }
     },
     "scripts": {
-        "build": "tsdown",
+        "build": "vp pack",
         "clean": "rm -rf dist",
-        "lint": "eslint '**/*.{ts,tsx}' --cache --no-error-on-unmatched-pattern",
-        "lint:fix": "eslint '**/*.{ts,tsx}' --fix --cache --no-error-on-unmatched-pattern",
-        "fmt": "prettier --write '**/*.{ts,tsx,json,md}' --cache --no-error-on-unmatched-pattern",
-        "fmt:check": "prettier --check '**/*.{ts,tsx,json,md}' --cache --no-error-on-unmatched-pattern",
+        "lint": "eslint '**/*.{ts,tsx}' --max-warnings=0 --cache --no-error-on-unmatched-pattern",
+        "lint:fix": "eslint '**/*.{ts,tsx}' --fix --max-warnings=0 --cache --no-error-on-unmatched-pattern",
         "tc": "tsgo --noEmit",
-        "test": "vitest run",
-        "test:watch": "vitest dev",
-        "coverage": "vitest run --coverage"
+        "test": "vp test run",
+        "test:watch": "vp test dev",
+        "coverage": "vp test run --coverage"
     },
-    "files": [
-        "dist",
-        "src",
-        "package.json",
-        "README.md",
-        "LICENSE"
-    ],
     "dependencies": {
-        "@leeoniya/ufuzzy": "catalog:deps",
-        "@microsoft/api-extractor-model": "7.33.14",
+        "@microsoft/api-extractor-model": "7.33.18",
         "@microsoft/tsdoc": "^0.17.1",
         "@seedcord/docs-generator": "workspace:^",
+        "@seedcord/docs-search": "workspace:^",
+        "@seedcord/utils": "workspace:^",
         "prettier": "catalog:deps",
-        "semver": "^7.8.5"
+        "verkit": "catalog:deps"
     },
     "devDependencies": {
         "@seedcord/eslint-config": "workspace:^",
+        "@seedcord/prose": "workspace:^",
         "@seedcord/tsconfig": "workspace:^",
         "@seedcord/tsdown-config": "workspace:^",
-        "@seedcord/vitest-config": "workspace:^",
-        "@types/semver": "^7.8.0"
+        "@seedcord/vite-config": "workspace:^"
+    },
+    "engines": {
+        "bun": ">=1.4.2",
+        "node": "^24.22.1 || >=26.12.1"
     }
 }

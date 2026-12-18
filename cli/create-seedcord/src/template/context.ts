@@ -1,18 +1,20 @@
 import { basename } from 'node:path';
 
+import { transportVariables } from '@seedcord/cli-templates';
 import { SeedcordErrorCode } from '@seedcord/errors';
 import { SeedcordTypeError } from '@seedcord/errors/internal';
 
 import ownPackage from '#package' with { type: 'json' };
 
-import { execPrefix, runPrefix } from '#cli/packageManager';
 import { intentsFor, partialsFor } from '#interview/capabilities';
 import { STEPS } from '#interview/steps';
 
+import type { PackageManager } from '#cli/PackageManager';
 import type { Answers } from '#interview/types';
-import type { AgentName } from 'package-manager-detector';
+import type { TransportVariables } from '@seedcord/cli-templates';
+import type { Except } from 'type-fest';
 
-type SharedAnswers = Omit<Answers, 'transport' | 'runtime' | 'capabilities'>;
+type SharedAnswers = Except<Answers, 'transport' | 'runtime' | 'capabilities'>;
 
 export type ScaffoldAnswers =
     | (SharedAnswers & Pick<Answers, 'capabilities'> & { transport: 'gateway' })
@@ -22,14 +24,16 @@ export function capabilitiesOf(answers: ScaffoldAnswers): string[] {
     return answers.transport === 'gateway' ? answers.capabilities : [];
 }
 
-// the three that make messageCreate fire
+// a gateway bot always runs on a server
+export function runtimeOf(answers: ScaffoldAnswers): Answers['runtime'] {
+    return answers.transport === 'http' ? answers.runtime : 'server';
+}
+
+// capabilities that require receiving messageCreate events
 const MESSAGE_CAPABILITIES = new Set(['guild-messages', 'message-text', 'direct-messages']);
 
-export interface TemplateContext {
+export interface TemplateContext extends TransportVariables {
     projectName: string;
-    isGateway: boolean;
-    isEdge: boolean;
-    transportPackage: string;
     intents: string[];
     partials: string[];
     hasMessages: boolean;
@@ -38,7 +42,7 @@ export interface TemplateContext {
     botColor: string;
     developerUsername: string;
     cliOnBun: boolean;
-    pm: { run: string; exec: string; isPnpm: boolean };
+    pm: { run: string; flagSeparator: string; exec: string; isPnpm: boolean };
     engines: { node: string; bun: string };
 }
 
@@ -70,17 +74,15 @@ export function requireScaffoldAnswers(answers: Partial<Answers>): ScaffoldAnswe
 
 export function buildContext(
     answers: ScaffoldAnswers,
-    extras: { developerUsername: string; agent: AgentName }
+    extras: { developerUsername: string; manager: PackageManager }
 ): TemplateContext {
-    const isGateway = answers.transport === 'gateway';
-    const isEdge = answers.transport === 'http' && answers.runtime === 'edge';
+    const transportValues = transportVariables(`@seedcord/${answers.transport}`, runtimeOf(answers));
+    const { isGateway, isEdge } = transportValues;
     const capabilities = capabilitiesOf(answers);
 
     return {
         projectName: basename(answers.directory),
-        isGateway,
-        isEdge,
-        transportPackage: isGateway ? '@seedcord/gateway' : '@seedcord/http',
+        ...transportValues,
         intents: isGateway ? intentsFor(capabilities) : [],
         partials: isGateway ? partialsFor(capabilities) : [],
         hasMessages: capabilities.some((id) => MESSAGE_CAPABILITIES.has(id)),
@@ -89,8 +91,13 @@ export function buildContext(
         botColor: answers.botColor,
         developerUsername: extras.developerUsername,
         // cloudflare's config loader throws on bun
-        cliOnBun: extras.agent === 'bun' && !isEdge,
-        pm: { run: runPrefix(extras.agent), exec: execPrefix(extras.agent), isPnpm: extras.agent === 'pnpm' },
+        cliOnBun: extras.manager.name === 'bun' && !isEdge,
+        pm: {
+            run: extras.manager.runPrefix(),
+            flagSeparator: extras.manager.flagSeparator(),
+            exec: extras.manager.execPrefix(),
+            isPnpm: extras.manager.name === 'pnpm'
+        },
         engines: ownPackage.engines
     };
 }

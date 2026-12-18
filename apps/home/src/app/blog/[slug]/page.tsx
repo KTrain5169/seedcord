@@ -1,4 +1,4 @@
-import { cn, serializeJsonLd } from '@seedcord/ui';
+import { cn, MAIN_CONTENT_ID, serializeJsonLd } from '@seedcord/ui';
 import { PreviewCard } from '@seedcord/ui/LinkPreview';
 import { ComponentEmbed } from 'discord-component-embed/react';
 import Image from 'next/image';
@@ -10,7 +10,7 @@ import { Footer } from '#components/home/Footer';
 import { Nav } from '#components/home/Nav';
 import { SiteLink } from '#components/ui/SiteLink';
 import { BLOG_PATH } from '#lib/blog/paths';
-import { postFromParams, postParams, summaryFromParams } from '#lib/blog/posts';
+import { postFromParams, summaryFromParams } from '#lib/blog/posts';
 import { postJsonLd, postMetadata } from '#lib/blog/seo';
 import { postPreview } from '#lib/linkPreview';
 
@@ -58,7 +58,7 @@ function PostCover({ cover }: { cover: NonNullable<PostSummary['cover']> }): Rea
                 height={cover.height}
                 alt={cover.alt}
                 preload
-                className={cn('rule blk-rind h-auto w-full rounded-sm')}
+                className={cn('blk-rind h-auto w-full rounded-sm rule')}
             />
             {cover.credit ? (
                 <figcaption className={cn('text-center text-sm font-medium text-(--seed-dark)/70')}>
@@ -84,8 +84,6 @@ function PostFooter({ post }: { post: PostSummary }): ReactNode {
     );
 }
 
-export const generateStaticParams = postParams;
-
 export async function generateMetadata(route: PostParams): Promise<Metadata> {
     return postMetadata(await summaryFromParams(route));
 }
@@ -105,7 +103,7 @@ export default async function PostPage(route: PostParams): Promise<ReactNode> {
                 dangerouslySetInnerHTML={{ __html: serializeJsonLd(postJsonLd(post)) }}
             />
             <Nav />
-            <main id="main-content">
+            <main id={MAIN_CONTENT_ID}>
                 <article>
                     <PostHeader post={post} />
                     <div className={cn('mx-auto flex max-w-3xl flex-col gap-6 px-5 py-12 lg:py-16')}>
@@ -119,3 +117,5 @@ export default async function PostPage(route: PostParams): Promise<ReactNode> {
         </>
     );
 }
+
+export { postParams as generateStaticParams } from '#lib/blog/posts';

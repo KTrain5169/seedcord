@@ -1,15 +1,16 @@
-import { mkdirSync, mkdtempDisposableSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { isSeedcordError, SeedcordErrorCode } from '@seedcord/errors';
-import { assert, describe, expect, it, onTestFinished } from 'vitest';
+import { assert, describe, expect, it, onTestFinished } from 'vite-plus/test';
 
 import { openProjectWithSteps } from '#core/config/openProjectWithSteps';
 import { ProjectLoader } from '#core/config/ProjectLoader';
 import { openModuleLoader } from '#core/modules/openModuleLoader';
 import { ShellMode } from '#src/core/ShellMode';
 import { configWithGreetingPlugin, GREETING, GREETING_PROBE } from '#tests/greetingPlugin';
+
+import { tempProject } from './projectLoaderFixtures';
 
 const SERVER_FIELDS = "root: './src', instance: './bot.ts', build: { start: './index.ts' }";
 const STARTED = 'seedcordTestPluginStarted';
@@ -34,10 +35,7 @@ function recordingSteps(): RecordedSteps {
 }
 
 function projectWithConfig(source: string): string {
-    const temp = mkdtempDisposableSync(join(tmpdir(), 'seedcord-open-'));
-    onTestFinished(() => temp.remove());
-    // the loader resolves against the real path of a mac temp dir
-    const projectDir = realpathSync(temp.path);
+    const projectDir = tempProject();
     mkdirSync(join(projectDir, 'src'));
     writeFileSync(join(projectDir, 'seedcord.config.ts'), source);
     writeFileSync(join(projectDir, 'src/probe.ts'), GREETING_PROBE);
@@ -47,7 +45,7 @@ function projectWithConfig(source: string): string {
 const loader = new ProjectLoader(openModuleLoader, new ShellMode());
 
 describe('openProjectWithSteps', () => {
-    it('opens the project inside read config when the config has no vitePlugins', async () => {
+    it("opens the project inside read config when the config doesn't have vitePlugins", async () => {
         const projectDir = projectWithConfig(`export default { ${SERVER_FIELDS} };\n`);
         const steps = recordingSteps();
 

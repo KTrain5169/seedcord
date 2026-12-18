@@ -1,11 +1,12 @@
 import type { Prompter } from '@seedcord/cli-prompts';
+import type { Runtime, Transport } from '@seedcord/core/internal';
 import type { BotToken } from '@seedcord/errors/internal';
 import type { ColorName } from '@seedcord/types';
 
 export interface Answers {
     directory: string;
-    transport: 'gateway' | 'http';
-    runtime: 'server' | 'edge';
+    transport: Transport;
+    runtime: Runtime;
     capabilities: string[];
     token: BotToken | null;
     testingGuilds: string[];
@@ -35,7 +36,7 @@ export interface Step<Key extends keyof Answers> {
     key: Key;
     label: string;
     flag: Answers[Key] extends boolean ? SwitchFlag : ValueFlag<Key>;
-    // a skipped step leaves its key unset
+    // a skipped step doesn't set its key
     skip?: (answers: Partial<Answers>) => boolean;
     answerWithoutTerminal?: Answers[Key];
     ask: (answers: Partial<Answers>, prompter: Prompter) => Promise<Answers[Key]>;

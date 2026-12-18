@@ -1,15 +1,15 @@
 import type { Core } from '#interfaces/Core';
 import type { Repliables } from '#src/handlers/interactionTypes';
-import type { GateContextBase } from '@seedcord/core';
+import type { AppPermissionsContext, WebhookEventGateContextBase, WebhookEventName } from '@seedcord/core';
 import type { APIInteractionGuildMember, APIUser } from 'discord-api-types/v10';
 
 /**
- * The interaction gate context on the HTTP transport. It extends the scalar {@link GateContextBase} with the
- * raw interaction payload and the user and member the payload carries. A gate reading button fields, inferred
+ * The interaction gate context on the HTTP transport. It extends the scalar {@link AppPermissionsContext} with the
+ * raw interaction payload and the user and member in the payload. A gate reading button fields, inferred
  * from its `ctx` annotation, is rejected on a slash handler.
  *
- * The http transport delivers no role-derived permission sets, so `memberGuildPermissions` and
- * `appGuildPermissions` are absent. A gate requiring `GuildPermissionsContext` (a permission gate with
+ * `memberGuildPermissions` and `appGuildPermissions` are absent because the http transport doesn't
+ * deliver role-derived permission sets. A gate requiring `GuildPermissionsContext` (a permission gate with
  * `in: 'guild'`) is a compile error on an http handler.
  *
  * @typeParam Repliable - The interaction type the gate reads, narrowing which handlers accept it.
@@ -24,7 +24,7 @@ import type { APIInteractionGuildMember, APIUser } from 'discord-api-types/v10';
  * });
  * ```
  */
-export interface InteractionGateContext<Repliable extends Repliables = Repliables> extends GateContextBase {
+export interface InteractionGateContext<Repliable extends Repliables = Repliables> extends AppPermissionsContext {
     /** Narrow on this before reading `interaction`. */
     readonly kind: 'interaction';
     readonly core: Core;
@@ -35,3 +35,23 @@ export interface InteractionGateContext<Repliable extends Repliables = Repliable
     /** The invoking member, or null in a DM. */
     readonly member: APIInteractionGuildMember | null;
 }
+
+/**
+ * The gate context for a webhook event on the HTTP transport. The user and guild are the raw objects
+ * from the event's data. Discord sends a webhook event without roles or permissions, so a role or
+ * permission gate refuses every webhook event.
+ *
+ * @typeParam Names - The webhook events the gate reads, narrowing which handlers accept it.
+ *
+ * @example
+ * ```ts
+ * // runs the handler only for a guild install
+ * const GuildInstallsOnly = defineGate('guild-install', (ctx: WebhookEventGateContext<'applicationAuthorized'>) => {
+ *     if (!ctx.guild) throw new Silence();
+ * });
+ * ```
+ */
+export type WebhookEventGateContext<Names extends WebhookEventName = WebhookEventName> = WebhookEventGateContextBase<
+    Core,
+    Names
+>;

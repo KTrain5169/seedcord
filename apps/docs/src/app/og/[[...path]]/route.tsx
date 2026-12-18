@@ -1,7 +1,8 @@
-import { DOCS } from '@seedcord/ui';
+import { PRODUCTION_SITES } from '@seedcord/brand';
 import { OgPageCard } from '@seedcord/ui/OgCard';
 import { OG_SIZE } from '@seedcord/ui/og';
 import { CARD } from '@seedcord/ui/PageAsset';
+import { HttpStatus } from '@seedcord/utils/internal/http';
 import { ImageResponse } from 'takumi-js/response';
 
 import { findPackageVersion } from '#lib/docs/catalog';
@@ -15,19 +16,23 @@ import type { DocsCard } from '#lib/docs/DocsPage';
 export const dynamic = 'force-static';
 
 function render(card: DocsCard): ImageResponse {
-    return new ImageResponse(<OgPageCard {...card} domain={DOCS.label} />, { ...OG_SIZE, fonts: OG_FONTS });
+    return new ImageResponse(<OgPageCard {...card} domain={PRODUCTION_SITES.docs.label} />, {
+        ...OG_SIZE,
+        fonts: OG_FONTS
+    });
 }
 
 function missing(): ImageResponse {
-    return new ImageResponse(<OgPageCard {...notFoundCard()} domain={DOCS.label} />, {
+    return new ImageResponse(<OgPageCard {...notFoundCard()} domain={PRODUCTION_SITES.docs.label} />, {
         ...OG_SIZE,
         fonts: OG_FONTS,
-        status: 404
+        status: HttpStatus.NotFound
     });
 }
 
 export async function generateStaticParams(): Promise<{ path: string[] }[]> {
-    return (await docsRoutes()).reduce(
+    const routes = await docsRoutes();
+    return routes.reduce(
         (params, route) => {
             if (route.isLatest) params.push({ path: CARD.fileSegments(route.segments) });
             return params;

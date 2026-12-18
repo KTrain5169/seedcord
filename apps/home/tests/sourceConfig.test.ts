@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { PostFolder } from '#tests/mdxPipeline';
 
@@ -9,6 +9,28 @@ describe('a fence title', () => {
         const code = await post.compile('```ts title="src/bot.ts"\nconst a = 1;\n```');
 
         expect(code).toContain('data-title="src/bot.ts"');
+    });
+});
+
+describe('smart quotes in a post', () => {
+    it('replace the straight quotes in prose and headings', async () => {
+        using post = new PostFolder();
+
+        const code = await post.compile('## What "release candidate" means\n\nIt\'s "here" now.');
+
+        expect(code).toContain('What “release candidate” means');
+        expect(code).toContain('id="what-release-candidate-means"');
+        expect(code).toContain('It’s “here” now.');
+    });
+
+    it("don't change code, dashes, or dots", async () => {
+        using post = new PostFolder();
+
+        const code = await post.compile('Run `say "hi"` -- then wait...\n\n```ts\nconst a = "b";\n```');
+
+        expect(code).toContain(String.raw`say \"hi\"`);
+        expect(code).toContain(' -- then wait...');
+        expect(code).toContain(String.raw`const a = \"b\";`);
     });
 });
 

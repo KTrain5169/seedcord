@@ -3,10 +3,11 @@ import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
 import { isSeedcordError, SeedcordErrorCode } from '@seedcord/errors';
-import { assert, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { assert, describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 
 import { WorkerEnv } from '#core/modules/workerEnv';
 import { cloudflareConfigSource, edgeFolder } from '#tests/edgeFolder';
+import { packageNotFound } from '#tests/packageNotFound';
 
 const SECRET_AND_TEXT = cloudflareConfigSource('DISCORD_BOT_TOKEN: bindings.secret(), ENV: bindings.text(mode)');
 
@@ -28,7 +29,7 @@ describe('WorkerEnv', () => {
         expect(workerEnv.values()).toEqual({ LIMITS: { max: 3 } });
     });
 
-    it('throws CliEdgeNoWorker for a cloudflare.config.ts that sets no worker', async () => {
+    it("throws CliEdgeNoWorker for a cloudflare.config.ts that doesn't set a worker", async () => {
         const { cloudflareConfig } = await edgeFolder('export default {};\n');
 
         await expect(WorkerEnv.load(cloudflareConfig, 'development')).rejects.toMatchObject({
@@ -56,6 +57,19 @@ describe('WorkerEnv', () => {
         assert(isSeedcordError(caught));
         expect(caught.code).toBe(SeedcordErrorCode.CliDependencyMissing);
         expect(stripVTControlCharacters(caught.message)).toContain('Add cf to');
+    });
+
+    it('throws CliDependencyMissing when the project lacks the plugin that the config loader comes from', async () => {
+        const { cloudflareConfig } = await edgeFolder(SECRET_AND_TEXT);
+        const missing = packageNotFound('@cloudflare/vite-plugin', '/bot/node_modules/seedcord/dist/cli.mjs');
+
+        const caught: unknown = await WorkerEnv.load(cloudflareConfig, 'development', () =>
+            Promise.reject(missing)
+        ).catch((error: unknown) => error);
+
+        assert(isSeedcordError(caught));
+        expect(caught.code).toBe(SeedcordErrorCode.CliDependencyMissing);
+        expect(stripVTControlCharacters(caught.message)).toContain('Add @cloudflare/vite-plugin to');
     });
 
     it('throws CliEdgeOnBun on bun', async () => {

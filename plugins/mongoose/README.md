@@ -10,7 +10,7 @@
   <a href="https://seedcord.org">Website</a> ·
   <a href="https://seedcord.org/guide">Guide</a> ·
   <a href="https://seedcord.org/docs">Reference</a> ·
-  <a href="https://discord.gg/DzFxY58WXf">Discord</a>
+  <a href="https://seedcord.org/chat/">Discord</a>
 </div>
 
 <br />
@@ -23,11 +23,11 @@
 
 ## About
 
-`@seedcord/plugin-mongoose` connects a seedcord bot to MongoDB through Mongoose. It connects when the bot starts, loads your service classes, and disconnects when the bot shuts down. Handlers reach each service through `this.core`.
+`@seedcord/plugin-mongoose` connects a seedcord bot to MongoDB through Mongoose. It connects when the bot starts, loads your service classes, and disconnects when the bot shuts down. Handlers can reach each service through `this.core`.
 
 Install it when your bot stores data in MongoDB. It works with a gateway bot and with an http bot on your own server. On a Cloudflare Workers bot, attaching it is a compile error.
 
-seedcord is pre-1.0, so a minor version can break your bot. Each release's changelog says what changed and how to update.
+seedcord finally has a release candidate! The framework is very stable now, though you may need to change your bot if we find things that need small breaking fixes. The changelog will have everything you need to safely update your bot.
 
 ## Installation
 
@@ -37,7 +37,7 @@ pnpm add @seedcord/plugin-mongoose mongoose
 
 ## Usage
 
-Attach the plugin in `bot.ts`. Handlers read it from `this.core` under the key you pass:
+Attach the plugin in `bot.ts`. Read it from `this.core` in a handler, under the key you pass:
 
 ```ts
 // bot.ts
@@ -50,12 +50,10 @@ export default new Seedcord({
     bot: {
         clientOptions: { intents: [GatewayIntentBits.Guilds] },
         interactions: { path: './handlers' },
-        commands: { path: './commands' },
-        events: { path: null }
-    },
-    subscribers: { path: null }
+        commands: { path: './commands' }
+    }
 }).attach('db', Mongoose, {
-    dir: './services',
+    path: './services',
     uri: Envapter.getRequired('MONGO_URI', Converters.String),
     name: 'my-bot'
 });
@@ -84,12 +82,10 @@ export class Users extends MongooseService<IUser> {
         return this.model.findOne({ userId });
     }
 }
-
-declare module '@seedcord/plugin-mongoose' {
-    interface MongooseServices {
-        users: Users;
-    }
-}
 ```
 
-A handler then calls `await this.core.db.services.users.findByUserId(this.event.user.id)`. The [Mongoose guide](https://seedcord.org/guide/plugins/mongoose) covers the options, services, and errors.
+Run `seedcord codegen` after you add or rename a service. It adds the service's key to `MongooseServices`, the type behind the decorator and `core.db.services`. Then call `await this.core.db.services.users.findByUserId(this.user.id)` from a handler. The [Mongoose guide](https://seedcord.org/guide/plugins/mongoose) covers the options, services, and errors.
+
+---
+
+<p align="center"><sub>Built by <a href="https://github.com/materwelonDhruv">@materwelonDhruv</a></sub></p>

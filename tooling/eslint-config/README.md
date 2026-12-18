@@ -10,7 +10,7 @@
   <a href="https://seedcord.org">Website</a> ·
   <a href="https://seedcord.org/guide">Guide</a> ·
   <a href="https://seedcord.org/docs">Reference</a> ·
-  <a href="https://discord.gg/DzFxY58WXf">Discord</a>
+  <a href="https://seedcord.org/chat/">Discord</a>
 </div>
 
 <br />
@@ -48,7 +48,7 @@ export default createConfig({
     tsconfigRootDir: import.meta.dirname,
     registerDiscordjsPlugin: true,
     registerSeedcordPlugin: true,
-    generalIgnores: ['**/seedcord-gen.d.ts']
+    generalIgnores: ['**/seedcord-gen.ts']
 });
 ```
 
@@ -60,3 +60,7 @@ export default createPrettierConfig();
 ```
 
 The [linting guide](https://seedcord.org/guide/tooling/lint) covers what the rules catch.
+
+---
+
+<p align="center"><sub>Built by <a href="https://github.com/materwelonDhruv">@materwelonDhruv</a></sub></p>

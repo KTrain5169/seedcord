@@ -1,47 +1,22 @@
-import { REST } from '@discordjs/rest';
-import { LoggerChannelRegistry } from '@seedcord/logger';
-import { MemoryRateLimiter } from '@seedcord/rate-limiter';
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { captureLogs } from '@seedcord/logger/internal';
+import { describe, it, expect, afterEach, vi } from 'vite-plus/test';
 
 import { CoordinatedShutdown } from '#node/Lifecycle/CoordinatedShutdown';
-import { ServerHost } from '#node/ServerHost';
 import { CoordinatedStartup } from '#src/lifecycle/CoordinatedStartup';
 import { StartupPhase } from '#src/lifecycle/phases';
-import { Bus } from '#subscribers/Bus';
+import { TestServerHost } from '#tests/utils/TestServerHost';
 
 import type { SubscriptionData } from '#subscribers/types/Subscriptions';
-import type { Config, IRateLimiter, LogRecord } from '@seedcord/types';
+import type { Config } from '@seedcord/types';
 
-class TestHost extends ServerHost<'gateway'> {
-    public readonly config: Config;
-    public readonly rest = new REST();
-    public readonly applicationId = 'app-1';
-    public readonly rateLimiter: IRateLimiter = new MemoryRateLimiter();
-    public readonly bus: Bus;
-
-    constructor(shutdown: CoordinatedShutdown, startup: CoordinatedStartup, config: Config) {
-        super('gateway', shutdown, startup);
-        this.config = config;
-        this.bus = new Bus(this);
-    }
-
-    public run(): Promise<this> {
-        return this.init();
-    }
-
-    public static resetHost(): void {
-        ServerHost.reset();
-    }
-}
-
-// justified: this startup path reads config.errors and nothing else on Config
+// justified: this startup path reads only config.errors on Config
 async function startHost(config: Config = {} as Config): Promise<{
-    host: TestHost;
+    host: TestServerHost;
     shutdown: CoordinatedShutdown;
     reported: SubscriptionData<'unknownException'>[];
 }> {
     const shutdown = new CoordinatedShutdown();
-    const host = new TestHost(shutdown, new CoordinatedStartup(), config);
+    const host = new TestServerHost(shutdown, new CoordinatedStartup(), config);
     const reported: SubscriptionData<'unknownException'>[] = [];
     host.bus.on('unknownException', (payload) => reported.push(payload));
 
@@ -63,7 +38,7 @@ function fireRejection(reason: Error): void {
 
 describe('process error handlers', () => {
     afterEach(() => {
-        TestHost.resetHost();
+        TestServerHost.resetHost();
         vi.restoreAllMocks();
     });
 
@@ -71,8 +46,7 @@ describe('process error handlers', () => {
         const { shutdown, reported } = await startHost();
         const run = vi.spyOn(shutdown, 'run');
         const thrown = new Error('forgot an await');
-        const logged: LogRecord[] = [];
-        using _capture = LoggerChannelRegistry.instance.installSink({ kind: 'capture', onLog: (r) => logged.push(r) });
+        using logs = captureLogs();
 
         fireRejection(thrown);
 
@@ -81,18 +55,17 @@ describe('process error handlers', () => {
         });
         expect(reported[0]?.error).toBe(thrown);
         expect(reported[0]?.origin).toBe('process:unhandledRejection');
-        expect(logged.at(-1)?.args).toEqual([thrown]);
+        expect(logs.argsAt('error')).toEqual([thrown]);
         expect(run).not.toHaveBeenCalled();
     });
 
     it('logs the message and its cause on one line with errorStack off', async () => {
         await startHost({ errors: { errorStack: false } } as unknown as Config);
-        const logged: LogRecord[] = [];
-        using _capture = LoggerChannelRegistry.instance.installSink({ kind: 'capture', onLog: (r) => logged.push(r) });
+        using logs = captureLogs();
 
         fireRejection(new Error('sync failed', { cause: new TypeError('fetch failed\nat line 2') }));
 
-        expect(logged.at(-1)?.message).toMatch(/ \| sync failed\ncaused by TypeError: fetch failed$/u);
+        expect(logs.at('error').at(-1)).toMatch(/ \| sync failed\ncaused by TypeError: fetch failed$/u);
     });
 
     it('reports an uncaught exception and shuts down with exit code 1', async () => {
@@ -124,19 +97,19 @@ describe('process error handlers', () => {
         const exceptions = process.listenerCount('uncaughtException');
         const rejections = process.listenerCount('unhandledRejection');
 
-        const host = new TestHost(new CoordinatedShutdown(), new CoordinatedStartup(), {} as Config);
+        const host = new TestServerHost(new CoordinatedShutdown(), new CoordinatedStartup(), {} as Config);
         await Promise.all([host.run(), host.run()]);
 
         expect(process.listenerCount('uncaughtException')).toBe(exceptions + 1);
 
-        TestHost.resetHost();
+        TestServerHost.resetHost();
 
         expect(process.listenerCount('uncaughtException')).toBe(exceptions);
         expect(process.listenerCount('unhandledRejection')).toBe(rejections);
     });
 
     it('a racing start sees the same startup failure', async () => {
-        const host = new TestHost(new CoordinatedShutdown(), new CoordinatedStartup(), {} as Config);
+        const host = new TestServerHost(new CoordinatedShutdown(), new CoordinatedStartup(), {} as Config);
         host.startup.addTask(StartupPhase.Configuration, 'boom', () => Promise.reject(new Error('boot failed')));
 
         const settled = await Promise.allSettled([host.run(), host.run()]);
@@ -148,7 +121,7 @@ describe('process error handlers', () => {
         const exceptions = process.listenerCount('uncaughtException');
         const rejections = process.listenerCount('unhandledRejection');
 
-        const host = new TestHost(new CoordinatedShutdown(), new CoordinatedStartup(), {} as Config);
+        const host = new TestServerHost(new CoordinatedShutdown(), new CoordinatedStartup(), {} as Config);
         host.startup.addTask(StartupPhase.Configuration, 'boom', () => Promise.reject(new Error('boot failed')));
         await expect(host.run()).rejects.toThrow();
 
@@ -162,7 +135,7 @@ describe('process error handlers', () => {
         await startHost();
         expect(process.listenerCount('uncaughtException')).toBe(exceptions + 1);
 
-        TestHost.resetHost();
+        TestServerHost.resetHost();
 
         expect(process.listenerCount('uncaughtException')).toBe(exceptions);
         expect(process.listenerCount('unhandledRejection')).toBe(rejections);

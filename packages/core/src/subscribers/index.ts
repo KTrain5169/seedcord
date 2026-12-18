@@ -1,5 +1,5 @@
 export { Bus } from './Bus';
-export { registrationFor, type StoredSubscriberCtor } from './Bus';
+export { type StoredSubscriberCtor } from './Bus';
 
 export { Subscriber } from './Subscriber';
 

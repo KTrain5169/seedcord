@@ -1,22 +1,12 @@
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi } from 'vite-plus/test';
 
-import { eventsOf } from '#bot/Bot';
 import { Seedcord } from '#src/Seedcord';
+import { dispatcherOf } from '#tests/utils/dispatcherOf';
 import { seedcordPath } from '#tests/utils/source-path';
 import { testConfig } from '#tests/utils/test-config';
 import { it } from '#tests/utils/test-env';
 
 import type { SubscriptionData } from '@seedcord/core';
-
-interface PrivateEventDispatcher {
-    init(): Promise<void>;
-    processEvent(eventName: string, args: unknown[]): Promise<void>;
-}
-
-// justified: processEvent is private on the dispatcher
-function dispatcherOf(instance: Seedcord): PrivateEventDispatcher {
-    return eventsOf(instance.bot) as unknown as PrivateEventDispatcher;
-}
 
 const EVENTS_DIR = 'events';
 const MIDDLEWARES_DIR = 'event-mw';
@@ -99,7 +89,7 @@ describe('eventDispatched', () => {
     });
 
     withFire(
-        'publishes once per fire, naming every handler that ran and how it ended',
+        'publishes once per dispatch, naming every handler that ran and how it ended',
         async ({ testEnv, fireMessageCreate }) => {
             await testEnv.createFile(`${EVENTS_DIR}/Ok.ts`, OK);
             await testEnv.createFile(`${EVENTS_DIR}/Boom.ts`, BOOM);
@@ -127,13 +117,14 @@ describe('eventDispatched', () => {
         expect(published[0]?.handlers).toEqual([]);
     });
 
-    it('pairs with eventDispatching once a spent once-handler leaves nothing to run', async ({ testEnv }) => {
+    it('pairs with eventDispatching after the only once-handler is spent', async ({ testEnv }) => {
         await testEnv.createFile(`${EVENTS_DIR}/Once.ts`, ONCE);
 
         await using seedcord = new Seedcord(testConfig({ events: testEnv.resolvePath(EVENTS_DIR) }));
         const events = dispatcherOf(seedcord);
         const onSpy = vi.spyOn(seedcord.bot.client, 'on');
         await events.init();
+        events.inFlight.open();
 
         const starts: unknown[] = [];
         const ends: unknown[] = [];
@@ -141,7 +132,8 @@ describe('eventDispatched', () => {
         seedcord.bus.on('eventDispatched', (payload) => ends.push(payload));
 
         const fire = onSpy.mock.calls.find(([event]) => event === 'messageCreate')?.[1] as
-            ((...args: unknown[]) => void) | undefined;
+            | ((...args: unknown[]) => void)
+            | undefined;
         expect(fire).toBeDefined();
 
         fire?.({ reply: vi.fn() });
@@ -154,7 +146,7 @@ describe('eventDispatched', () => {
         expect(starts).toHaveLength(1);
     });
 
-    it('stamps the same dispatchId on both keys for one fire', async ({ testEnv }) => {
+    it('stamps the same dispatchId on both keys for one dispatch', async ({ testEnv }) => {
         await testEnv.createFile(`${EVENTS_DIR}/Ok.ts`, OK);
 
         await using seedcord = new Seedcord(testConfig({ events: testEnv.resolvePath(EVENTS_DIR) }));
@@ -172,7 +164,7 @@ describe('eventDispatched', () => {
         expect(ends[0]?.dispatchId).toBe(starts[0]?.dispatchId);
     });
 
-    it('stays quiet for an event no handler registered', async ({ testEnv }) => {
+    it('skips the report for an event without a registered handler', async ({ testEnv }) => {
         await testEnv.createFile(`${EVENTS_DIR}/Ok.ts`, OK);
 
         await using seedcord = new Seedcord(testConfig({ events: testEnv.resolvePath(EVENTS_DIR) }));

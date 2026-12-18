@@ -1,46 +1,56 @@
-import { REST } from '@discordjs/rest';
-import { Bus } from '@seedcord/core';
-import { interactionMiddleware, MiddlewareRegistry, readBotToken, SubscriberLoader } from '@seedcord/core/internal';
+import {
+    CommandRegistry,
+    EventDispatcher,
+    readBotToken,
+    SubscriberLoader,
+    WebhookEventSource,
+    WebhookReceiver,
+    wrapRestCalls
+} from '@seedcord/core/internal';
 import { SeedcordErrorCode } from '@seedcord/errors';
 import { SeedcordError } from '@seedcord/errors/internal';
-import { MemoryRateLimiter } from '@seedcord/rate-limiter';
+import { HostSeedcordKv } from '@seedcord/types/internal';
 
+import { HttpEvents } from '#src/dispatch/HttpEvents';
 import { InteractionDispatcher } from '#src/dispatch/InteractionDispatcher';
-import { emptyRouteMaps } from '#src/dispatch/resolve';
-import { buildEngine } from '#src/engine';
+import { routesOf } from '#src/dispatch/resolve';
+import { InteractionEngine } from '#src/InteractionEngine';
 
-import type { InteractionMiddlewareConstructor } from '#handlers/constructors';
+import type { HttpLens } from '#handlers/HttpLens';
 import type { HttpConfig } from '#interfaces/Config';
 import type { Core } from '#interfaces/Core';
-import type { Engine } from '#src/engine';
-import type { RESTOptions } from '@discordjs/rest';
+import type { REST } from '@discordjs/rest';
+import type { DiscordAnswers } from '@seedcord/core/internal';
 import type { BotToken } from '@seedcord/errors/internal';
-import type { IRateLimiter } from '@seedcord/types';
+
+// the web server's InFlight already tracks the request that carried the event, and shutdown waits on that request
+const ADMIT_ALL = { admit: <Result>(work: () => Promise<Result>): Promise<Result> => work() };
 
 export class InteractionsService {
     public readonly rest: REST;
-    public readonly rateLimiter: IRateLimiter;
-    public readonly bus: Bus;
     public readonly subscribers: SubscriberLoader;
-    public readonly interactions: InteractionDispatcher | undefined;
+    public readonly interactions: InteractionDispatcher;
+    public readonly events: EventDispatcher<HttpLens>;
+    public readonly commands: CommandRegistry;
 
     private token?: BotToken;
-    private builtEngine?: Engine;
+    private built?: { readonly engine: InteractionEngine; readonly receiver: WebhookReceiver };
+    private readonly interactionsConfig: NonNullable<HttpConfig['bot']['interactions']>;
+    private readonly webhookEvents = new WebhookEventSource();
 
     constructor(
         private readonly host: Core,
         config: HttpConfig,
-        restOptions: Partial<RESTOptions> | undefined
+        rest: REST
     ) {
-        this.rest = new REST(restOptions);
-        this.rateLimiter = config.store ?? new MemoryRateLimiter();
-        this.bus = new Bus(host);
-        this.subscribers = new SubscriberLoader(this.bus, config.subscribers.path);
+        this.rest = wrapRestCalls(host, rest);
+        this.subscribers = new SubscriberLoader(host.bus, config.subscribers, host);
 
-        const interactions = config.bot.interactions;
-        this.interactions = interactions.path
-            ? new InteractionDispatcher(interactions.path, interactions.middlewares)
-            : undefined;
+        const { interactions = {} } = config.bot;
+        this.interactions = new InteractionDispatcher(host, interactions.path, interactions.middlewares);
+        this.interactionsConfig = interactions;
+        this.events = new EventDispatcher(new HttpEvents(host, this.webhookEvents), ADMIT_ALL);
+        this.commands = new CommandRegistry(host);
     }
 
     public get applicationId(): string {
@@ -53,21 +63,21 @@ export class InteractionsService {
         this.rest.setToken(this.token.value);
     }
 
-    public get engine(): Engine {
-        if (!this.builtEngine) throw new SeedcordError(SeedcordErrorCode.CoreFetchBeforeStart);
-        return this.builtEngine;
+    public get answers(): DiscordAnswers {
+        const { engine, receiver } = this.prepared;
+        return { interactions: (request) => engine.handle(request), webhookEvents: receiver };
     }
 
-    public prepareEngine(publicKey: string): Engine {
-        this.builtEngine ??= this.createEngine(publicKey);
-        return this.builtEngine;
+    private get prepared(): NonNullable<typeof this.built> {
+        if (!this.built) throw new SeedcordError(SeedcordErrorCode.CoreFetchBeforeStart);
+        return this.built;
     }
 
-    private createEngine(publicKey: string): Engine {
-        const maps = this.interactions?.maps ?? emptyRouteMaps();
-        const middlewares =
-            this.interactions?.middlewares ??
-            new MiddlewareRegistry<InteractionMiddlewareConstructor>(interactionMiddleware);
-        return buildEngine(this.host, maps, middlewares, publicKey);
+    public prepareEngine(publicKey: string): void {
+        const { maps, middlewares } = this.interactions;
+        this.built ??= {
+            engine: new InteractionEngine(this.host, routesOf(maps, this.interactionsConfig), middlewares, publicKey),
+            receiver: new WebhookReceiver(publicKey, this.host[HostSeedcordKv], this.webhookEvents)
+        };
     }
 }

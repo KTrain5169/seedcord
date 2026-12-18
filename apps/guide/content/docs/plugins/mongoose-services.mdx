@@ -3,9 +3,9 @@ title: Mongoose services
 description: Write a service class for each MongoDB collection with the mongoose plugin, and read those services from any handler.
 ---
 
-Without services, every handler that looks up a user imports the model and writes its own `findOne` call. You copy the same query into several handlers, so changing how you look a user up means finding every copy.
+Without services, every handler that looks up a user would import the model and write its own `findOne` call. Changing how you look a user up would then mean finding every copy.
 
-A service keeps a collection's queries in one class. Extend [`MongooseService`](ref:plugin-mongoose/MongooseService), declare the schema as a static, and decorate the class with a key. Handlers then call its methods through that key.
+With the mongoose plugin, a service keeps a collection's queries in one class. Extend [`MongooseService`](ref:plugin-mongoose/MongooseService), declare the schema as a static, and decorate the class with a key. Handlers then call its methods through that key.
 
 ```ts twoslash title="src/services/Users.ts"
 import {
@@ -32,36 +32,27 @@ export class Users extends MongooseService<IUser> {
         return this.model.findOne({ username }).lean().exec();
     }
 }
-
-declare module '@seedcord/plugin-mongoose' {
-    interface MongooseServices {
-        users: Users;
-    }
-}
 ```
 
-`Users.ts` does several things at once, so let's go through it one part at a time.
-
 - **`IUser`** lists the fields a user document has. It extends [`MongooseDocument`](ref:plugin-mongoose/MongooseDocument), which declares `_id: string`, the one field every document has.
-- **`@RegisterMongooseService('users')`** gives the class its key. Your handlers read the service from `services` under that key.
+- **[`@RegisterMongooseService('users')`](ref:plugin-mongoose/RegisterMongooseService)** gives the class its key. You read the service from the plugin's [`services`](ref:plugin-mongoose/Mongoose.services) under that key, like `this.core.db.services.users`. It's typed as `Users` once [codegen has run](#typing-the-services).
 - **`MongooseService<IUser>`** is the base class. Passing `IUser` types `this.model` as `Model<IUser>`, so TypeScript checks the fields in every query on that model against `username` and `streak`. Without the type argument, the model's type only has `_id`.
-- **`schema`** is the Mongoose schema the plugin builds the model from. Make sure it's `static`, because the decorator fails to compile without it.
-- **`findByName`** keeps the lookup inside the class. A handler calls that method and never writes the query itself.
-- **The `declare module` block** adds `users` to the keys the decorator accepts. [Typing the registry](#typing-the-registry) explains why you write it.
+- **`schema`** is the Mongoose schema the plugin builds the model from. It has to be `static`. If it isn't, TS flags the decorator.
+- **`findByName`** holds the lookup. You call that method from any handler, so the query is written once.
 
 ## You never construct a service
 
-The constructor takes the plugin, the core, and a model. The plugin only has all three once it has connected, so it builds your services itself during startup. It imports every code file under the `dir` you gave the [mongoose plugin](/plugins/mongoose), including subfolders, in order of path. That covers `.ts`, `.tsx`, `.mts`, `.js`, `.jsx`, and `.mjs`, and skips type declarations, dotfiles, dot-folders, and `node_modules`. For each exported class that extends `MongooseService` and carries the decorator, it builds the model from `schema` and constructs the class. That constructor call adds the instance to the plugin's [`services`](ref:plugin-mongoose/Mongoose.services) map under its key.
+The plugin builds your services right after it connects. From the `path` you gave the [mongoose plugin](/plugins/mongoose), it loads every exported class that extends `MongooseService` and has the decorator. For each one, it builds the model from `schema` and puts the instance in [`services`](ref:plugin-mongoose/Mongoose.services) under its key. If two classes use the same key, `init()` and `seedcord codegen` both throw `CoreDuplicateName` with both class names.
 
 <Callout type="warning">
 
-If a class isn't exported or has no `@RegisterMongooseService`, the plugin skips it without throwing or logging anything. `services.users` then reads `undefined` even though TypeScript types it as `Users`.
+Make sure every service class is exported and has `@RegisterMongooseService`. The plugin skips any other class, so `services.users` reads `undefined`.
 
 </Callout>
 
 ## The model name sets the collection
 
-The plugin uses your key as the Mongoose model name. Mongoose pluralizes that name to pick the collection, so a key of `user` reads and writes the `users` collection. That's fine for a new database. If your collection already exists under a different name, pass `modelName` so the model name can differ from the key.
+The plugin uses your key as the Mongoose model name. Mongoose pluralizes that name to pick the collection, so a key of `user` reads and writes the `users` collection. That's fine for a new database. If your collection already exists under another plural name, pass `modelName` so the model name can differ from the key.
 
 ```ts twoslash
 import {
@@ -77,12 +68,6 @@ interface IUser extends MongooseDocument {
 }
 
 // ---cut---
-declare module '@seedcord/plugin-mongoose' {
-    interface MongooseServices {
-        users: Users;
-    }
-}
-
 @RegisterMongooseService('users', { modelName: 'app_user' })
 export class Users extends MongooseService<IUser> {
     public static schema = new mongoose.Schema<IUser>({
@@ -91,38 +76,47 @@ export class Users extends MongooseService<IUser> {
 }
 ```
 
-With `modelName: 'app_user'`, mongoose reads the `app_users` collection, while your handlers still use the class as `services.users`. The decorator only accepts `'users'` because the `declare module` block adds it to `MongooseServices`. `modelName` takes any string, so your editor doesn't suggest one and TypeScript can't catch a misspelled model name.
+With `modelName: 'app_user'`, mongoose reads the `app_users` collection while you still read the class as `services.users`.
 
-## Typing the registry
+## Typing the services
 
-[`MongooseServices`](ref:plugin-mongoose/MongooseServices) starts empty, so the decorator doesn't accept any key until you declare one. The `declare module` block in `src/services/Users.ts` above adds `users`. The decorator then takes `'users'` and checks that the class matches `Users`, the type you declared for that key. If you pass `'guilds'` to the decorator before adding a `guilds` entry, TypeScript reports an error.
+The plugin finds your services by importing `path` when the bot starts, but TypeScript only reads your source. Without codegen, you'd write a `declare module` entry per service and update it each time you rename a key.
+
+[`seedcord codegen`](/plugins/typing) imports `path` the same way and writes each key it finds into `src/seedcord-gen.ts`. After that, `services.users` is typed as your `Users` service, and the decorator offers the keys codegen found. With a `users` and a `guilds` service, it offers both:
 
 ```ts twoslash
 // @noErrors
 import { RegisterMongooseService } from '@seedcord/plugin-mongoose';
 
+import type {} from '@seedcord/gateway';
+
 declare class Users {}
 declare class Guilds {}
 
-// ---cut---
-declare module '@seedcord/plugin-mongoose' {
-    interface MongooseServices {
-        users: Users;
-        guilds: Guilds;
+declare module '@seedcord/gateway' {
+    interface PluginTypes {
+        '@seedcord/plugin-mongoose': {
+            services: { users: typeof Users; guilds: typeof Guilds };
+        };
     }
 }
 
+// ---cut---
 RegisterMongooseService('
 //                       ^|
 ```
 
-The decorator offers the two keys that `declare module` block adds to `MongooseServices`, `users` and `guilds`.
+Until codegen has run once, the decorator accepts any key, and TypeScript types every entry on `services` as `object`.
 
-You add each entry by hand when you write a new service, since codegen doesn't write this block. It only writes the `Core` block from [Typing a plugin](/plugins/typing).
+<Callout type="warning">
+
+If you add or rename a service, TS flags its decorator until codegen runs again. The generated file only lists the keys from the last run, so remember to run `seedcord codegen` after each change.
+
+</Callout>
 
 ## Reading a service
 
-A handler gets a service from the plugin's `services` map, under the key you declared.
+In a handler, you get a service from the plugin's `services` map, under the key you declared.
 
 ```ts twoslash hovers
 import { SlashHandler, SlashRoute } from '@seedcord/gateway';
@@ -152,15 +146,14 @@ class Users extends MongooseService<IUser> {
     }
 }
 
-declare module '@seedcord/plugin-mongoose' {
-    interface MongooseServices {
-        users: Users;
-    }
-}
-
 declare module '@seedcord/gateway' {
     interface Core {
         db: Mongoose;
+    }
+    interface PluginTypes {
+        '@seedcord/plugin-mongoose': {
+            services: { users: typeof Users };
+        };
     }
 }
 
@@ -179,6 +172,4 @@ class History extends SlashHandler<'history'> {
 }
 ```
 
-`findByName` resolves to an `IUser` or `null`, so the handler checks `found` before it reads `username`.
-
-If you read `services` before the plugin's `init()` has finished, it throws `PluginServicesNotReady`. Your handlers never read it that early, though, because they only start receiving interactions once `init()` has finished.
+`findByName` resolves to an `IUser` or `null`, so you need to check `found` before you read `username`.

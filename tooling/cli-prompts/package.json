@@ -1,19 +1,15 @@
 {
     "name": "@seedcord/cli-prompts",
-    "type": "module",
-    "version": "0.0.1",
-    "engines": {
-        "node": ">=24.11",
-        "bun": ">=1.4.2"
-    },
+    "version": "0.0.6-rc.0",
     "private": true,
-    "description": "The Ink prompts and step spinner both seedcord CLIs bundle",
-    "types": "./dist/index.d.mts",
+    "description": "The Ink prompts, step spinner, state files, and usage data that both seedcord CLIs bundle",
     "repository": {
         "type": "git",
         "url": "https://github.com/seedcord/seedcord.git",
         "directory": "tooling/cli-prompts"
     },
+    "type": "module",
+    "types": "./dist/index.d.mts",
     "exports": {
         ".": {
             "import": {
@@ -26,40 +22,57 @@
                 "types": "./dist/testing.d.mts",
                 "default": "./dist/testing.mjs"
             }
+        },
+        "./usage": {
+            "import": {
+                "types": "./dist/usage/usageEvent.d.mts",
+                "default": "./dist/usage/usageEvent.mjs"
+            }
         }
     },
     "scripts": {
-        "build": "tsdown",
+        "build": "vp pack",
         "clean": "rm -rf dist",
-        "lint": "eslint '**/*.{ts,tsx}' --cache --no-error-on-unmatched-pattern",
-        "lint:fix": "eslint '**/*.{ts,tsx}' --fix --cache --no-error-on-unmatched-pattern",
-        "fmt": "prettier --write '**/*.{ts,tsx,json,md}' --cache --no-error-on-unmatched-pattern",
-        "fmt:check": "prettier --check '**/*.{ts,tsx,json,md}' --cache --no-error-on-unmatched-pattern",
+        "lint": "eslint '**/*.{ts,tsx}' --max-warnings=0 --cache --no-error-on-unmatched-pattern",
+        "lint:fix": "eslint '**/*.{ts,tsx}' --fix --max-warnings=0 --cache --no-error-on-unmatched-pattern",
         "tc": "tsgo --noEmit",
-        "preview": "tsx playground/preview.ts",
-        "test": "vitest run",
-        "test:watch": "vitest dev"
-    },
-    "peerDependencies": {
-        "typescript": "catalog:peer"
+        "preview": "vpx playground/preview.ts",
+        "test": "vp test run",
+        "test:watch": "vp test dev"
     },
     "dependencies": {
         "@leeoniya/ufuzzy": "catalog:deps",
+        "@seedcord/brand": "workspace:^",
         "@seedcord/errors": "workspace:^",
+        "@seedcord/utils": "workspace:^",
         "cli-spinners": "catalog:deps",
+        "envapt": "catalog:peer",
+        "es-toolkit": "catalog:deps",
         "ink": "catalog:deps",
-        "react": "catalog:react"
+        "package-manager-detector": "catalog:deps",
+        "react": "catalog:react",
+        "std-env": "catalog:deps",
+        "zod": "catalog:deps"
     },
     "devDependencies": {
         "@eslint-react/eslint-plugin": "catalog:eslint",
         "@seedcord/eslint-config": "workspace:^",
+        "@seedcord/prose": "workspace:^",
         "@seedcord/tsconfig": "workspace:^",
         "@seedcord/tsdown-config": "workspace:^",
-        "@seedcord/vitest-config": "workspace:^",
+        "@seedcord/types": "workspace:^",
+        "@seedcord/vite-config": "workspace:^",
         "@types/react": "catalog:react",
         "@xterm/headless": "^6.0.0",
         "eslint-plugin-react-hooks": "catalog:eslint",
-        "tsx": "catalog:deps",
-        "vitest": "catalog:test"
+        "type-fest": "catalog:deps",
+        "vite-plus": "catalog:deps"
+    },
+    "peerDependencies": {
+        "typescript": "catalog:peer"
+    },
+    "engines": {
+        "bun": ">=1.4.2",
+        "node": "^24.22.1 || >=26.12.1"
     }
 }

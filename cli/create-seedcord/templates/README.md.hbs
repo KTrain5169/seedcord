@@ -24,12 +24,15 @@ That starts the dev server with hot reload{{#unless isGateway}} and opens a tunn
 | `{{ pm.run }} build` | compile to `dist/` |
 | `{{ pm.run }} start` | run the compiled build |
 {{/if}}
-| `{{ pm.run }} codegen` | regenerate `src/seedcord-gen.d.ts` |
+| `{{ pm.run }} codegen` | regenerate `src/seedcord-gen.ts` |
+| `{{ pm.run }} make` | write a new command, button, select menu{{#if isGateway}}, modal, or event{{else}}, or modal{{/if}} from `templates/` |
+| `{{ pm.run }} ask "<question>"` | search the guide for a question, a pasted error, or an error code |
 {{#if isEdge}}
 | `{{ pm.run }} types` | regenerate the binding types in `.cloudflare/types/` |
 {{/if}}
 | `{{ pm.run }} commands` | list, deploy, or clean up your commands on Discord |
 | `{{ pm.run }} commands:deploy` | send your commands to Discord |
+| `{{ pm.run }} emojis` | upload, list, download, or delete your application's emojis |
 | `{{ pm.run }} tc` | type-check |
 | `{{ pm.run }} lint` | eslint |
 | `{{ pm.run }} check` | type-check, lint, and check formatting |
@@ -78,6 +81,7 @@ After that, `{{ pm.run }} deploy` is enough. `TESTING_GUILD_IDS` can stay empty 
 - `src/events/` holds event handlers for the things happening in a server.
 {{/if}}
 - `src/bot.ts` is the config.
+- `templates/` holds the templates `{{ pm.run }} make` writes new files from. [Templates](https://seedcord.org/guide/tooling/make) shows how to change them or add your own.
 
 ## Docs
 

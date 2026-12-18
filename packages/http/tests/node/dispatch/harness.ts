@@ -9,10 +9,10 @@ import { VALID_TOKEN } from '#tests/helpers/fixtures';
 
 import type { HandlerConstructor, InteractionMiddlewareConstructor } from '#handlers/constructors';
 import type { HttpEdgeConfig } from '#interfaces/Config';
-import type { Engine } from '#src/engine';
+import type { EngineContext } from '#interfaces/EngineContext';
 import type { InteractionKind } from '@seedcord/core';
 import type { StoredSubscriberCtor } from '@seedcord/core/internal';
-import type { TypedOmit } from '@seedcord/types';
+import type { Except } from 'type-fest';
 
 export const FROM = 'handlers/Test.ts';
 
@@ -49,14 +49,23 @@ function filesOf(classes: BotClasses): Record<string, Record<string, unknown>> {
     return files;
 }
 
+type InteractionsConfig = HttpEdgeConfig['bot']['interactions'];
+
+export const INTERACTIONS = {
+    path: `${BUILT_ROOT}/${FOLDERS.handlers}`,
+    middlewares: `${BUILT_ROOT}/${FOLDERS.middleware}`
+} satisfies InteractionsConfig;
+
 interface EngineOptions {
-    readonly settings?: TypedOmit<HttpEdgeConfig, 'bot' | 'subscribers'>;
+    readonly settings?: Except<HttpEdgeConfig, 'bot' | 'subscribers'>;
+    readonly interactions?: InteractionsConfig;
     readonly env?: Readonly<Record<string, string>>;
+    readonly attach?: (bot: Seedcord) => void;
 }
 
 interface ReadyEngine extends Disposable {
     readonly signer: Signer;
-    readonly handle: Engine;
+    readonly handle: (request: Request, ctx: EngineContext) => Promise<Response>;
 }
 
 // a fresh edge Seedcord per call, loading the classes from a fresh file table
@@ -67,18 +76,13 @@ export async function readyEngine(classes: BotClasses, options: EngineOptions = 
     const builtFiles = registerBuiltFiles(filesOf(classes), Object.values(FOLDERS));
 
     // @ts-expect-error singleton reset between engines
-    Seedcord.reset();
+    Seedcord.release();
     const seedcord = new Seedcord({
         ...options.settings,
-        bot: {
-            interactions: {
-                path: `${BUILT_ROOT}/${FOLDERS.handlers}`,
-                middlewares: `${BUILT_ROOT}/${FOLDERS.middleware}`
-            },
-            commands: { path: null }
-        },
+        bot: { interactions: options.interactions ?? INTERACTIONS },
         subscribers: { path: `${BUILT_ROOT}/${FOLDERS.subscribers}` }
     });
+    options.attach?.(seedcord);
     return {
         signer,
         handle: (request, ctx) => seedcord.fetch(request, undefined, ctx),

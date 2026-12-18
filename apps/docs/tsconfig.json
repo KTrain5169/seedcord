@@ -30,12 +30,10 @@
         "tests/**/*.ts",
         "tests/**/*.tsx",
         "eslint.config.ts",
-        "prettier.config.ts",
         "next.config.ts",
-        "vitest.config.ts",
+        "vite.config.ts",
         ".next/types/**/*.ts",
         "worker.ts",
         "check-links.ts"
-    ],
-    "exclude": ["node_modules", "dist"]
+    ]
 }

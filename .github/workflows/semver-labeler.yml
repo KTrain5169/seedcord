@@ -21,9 +21,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup workspace
-        uses: $/.github/actions/setup
+        uses: $/.github/actions/setup-scripts
       - name: Apply semver label
-        run: pnpm exec tsx scripts/src/semver-label.ts
+        run: vpx scripts/src/semver-label.ts
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}

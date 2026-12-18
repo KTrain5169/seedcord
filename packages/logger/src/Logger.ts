@@ -9,8 +9,8 @@ import type { ILogger, LogLevel, LoggerChannelId, LoggerConfig } from '@seedcord
  * Channel-aware logging service.
  *
  * Builds a plain {@link LogRecord} per call and dispatches it to the process-global
- * {@link LoggerChannelRegistry}. No transport is bound, so it runs on a gateway server and a
- * Cloudflare Worker without changes.
+ * {@link LoggerChannelRegistry}. It runs on a gateway server and a Cloudflare Worker without
+ * changes because it doesn't bind a transport.
  */
 export class Logger implements ILogger {
     private readonly label: string;
@@ -19,7 +19,7 @@ export class Logger implements ILogger {
 
     public readonly utils: LoggerUtilities;
 
-    /** Full-replaces the global logger configuration. */
+    /** Replaces the whole logger configuration. seedcord uses the default for each field you leave out. */
     public static configure(config: LoggerConfig): void {
         LoggerChannelRegistry.instance.configure(config);
     }
@@ -37,8 +37,13 @@ export class Logger implements ILogger {
     }
 
     /** Returns a new logger for this label on the given channel. */
-    public inChannel(channel: LoggerChannelId): Logger {
+    public withChannel(channel: LoggerChannelId): Logger {
         return new Logger(this.label, { channel });
+    }
+
+    /** Returns a new logger on this channel with the given label. */
+    public withLabel(label: string): Logger {
+        return new Logger(label, { channel: this.channel });
     }
 
     public error(msg: string, ...args: unknown[]): void {

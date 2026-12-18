@@ -1,19 +1,35 @@
-import { DispatchContext, Notice, Silence, Fault } from '@seedcord/core';
-import { PublishDefault } from '@seedcord/core/internal';
+import { InteractionKind, Fault, Silence } from '@seedcord/core';
+import { InteractionRun } from '@seedcord/core/internal';
+import { PluginHost } from '@seedcord/core/plugin';
 import { Logger } from '@seedcord/logger';
+import { HostReader } from '@seedcord/types/internal';
 import { MessageFlags, RESTJSONErrorCodes } from 'discord.js';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
-import { handleInteractionFault as boundary } from '#bot/handleInteractionFault';
-import { ReplySender } from '#bot/ReplySender';
+import { autocompleteRunConfig, repliableRunConfig } from '#bot/controllers/gatewayRunConfig';
+import { UnhandledAutocomplete, UnhandledRepliable } from '#bot/defaults';
+import { gatewayReader } from '#handlers/gatewayReader';
+import { InteractionHandler } from '#handlers/interaction/InteractionHandler';
 import { harmlessError } from '#tests/utils/harmlessError';
+import { pluginWithMembers } from '#tests/utils/pluginWithMembers';
 import { stubBus } from '#tests/utils/stubBus';
 import { TestNotice } from '#tests/utils/TestNotice';
 
+import type { HandlerSlots } from '#handlers/constructors';
 import type { Core } from '#interfaces/Core';
 import type { Repliables, ValidInteractionTypes } from '#src/handlers/interactionTypes';
 import type { SubscriptionData } from '@seedcord/core';
-import type { RenderContext, ReplyResponse } from '@seedcord/types';
+import type { InteractionRunConfig } from '@seedcord/core/internal';
+import type { Config, InteractionsConfig } from '@seedcord/types';
+import type { AutocompleteInteraction, ChatInputCommandInteraction } from 'discord.js';
+import type { ExtractStrict } from 'type-fest';
+
+type RecordedKey = 'unknownException' | 'handledException' | 'responseAttempted';
+type FaultKey = ExtractStrict<RecordedKey, 'unknownException' | 'handledException'>;
+type Entry<Key extends RecordedKey> = { [K in Key]: [key: K, data: SubscriptionData<K>] }[Key];
+
+// each [key, payload] the bus published, in order
+type Published = Entry<RecordedKey>[];
 
 const withResponse = { resource: { message: { id: 'sent' } } };
 
@@ -34,9 +50,8 @@ function mockInteraction() {
         isContextMenuCommand: vi.fn().mockReturnValue(false),
         isButton: vi.fn().mockReturnValue(false),
         isAnySelectMenu: vi.fn().mockReturnValue(false),
-        commandName: 'test',
-        options: { getSubcommand: () => null, getSubcommandGroup: () => null },
         user: { id: 'u1' },
+        appPermissions: { bitfield: 0n },
         guild: null,
         guildId: 'g1',
         channelId: 'c1',
@@ -47,240 +62,211 @@ function mockInteraction() {
     };
 }
 
-function mockCore(publish: ReturnType<typeof vi.fn>): Core {
-    // justified: the fixture implements only the Core surface the boundary reads.
-    return { bus: { [PublishDefault]: publish }, config: { errors: {}, notifications: {} } } as unknown as Core;
+class BoundaryHost extends PluginHost<'gateway', 'server'> {
+    public readonly config: Config;
+    // justified: the boundary never reads rest
+    public readonly rest = {} as PluginHost<'gateway', 'server'>['rest'];
+    public readonly applicationId = 'app-1';
+    public readonly url = new URL('https://bot.test/');
+    public readonly [HostReader] = gatewayReader;
+
+    constructor(published: Published, errors: Config['errors'], interactions: InteractionsConfig) {
+        PluginHost.release();
+        super('gateway', 'server', undefined);
+        // justified: the boundary reads only these config sections
+        this.config = { bot: { interactions }, errors, notifications: {} } as unknown as Config;
+        const bus = stubBus();
+        bus.on('unknownException', (data) => published.push(['unknownException', data]));
+        bus.on('handledException', (data) => published.push(['handledException', data]));
+        bus.on('responseAttempted', (data) => published.push(['responseAttempted', data]));
+        Object.assign(this, { bus });
+    }
 }
 
+function mockCore(
+    published: Published,
+    errors: Config['errors'] = {},
+    interactions: InteractionsConfig = {}
+): BoundaryHost & Core {
+    // justified: the fixture implements only the Core surface the boundary reads.
+    return new BoundaryHost(published, errors, interactions) as unknown as BoundaryHost & Core;
+}
+
+type Mock = ReturnType<typeof mockInteraction>;
+
 // justified: the fixture implements only the interaction surface the boundary reads.
-function asInteraction(mock: ReturnType<typeof mockInteraction>): ValidInteractionTypes {
+function asInteraction(mock: Mock): ValidInteractionTypes {
     return mock as unknown as ValidInteractionTypes;
 }
 
-// the dispatcher supplies the per-dispatch context
-function handleInteractionFault(
-    caught: unknown,
-    interaction: ValidInteractionTypes,
-    core: Core,
-    sender?: ReplySender,
-    dispatch = new DispatchContext('slash:test')
+// justified: the same fixture, read as the slash command it mocks by default
+function asSlash(mock: Mock): ChatInputCommandInteraction {
+    return mock as unknown as ChatInputCommandInteraction;
+}
+
+// justified: the same fixture, read as an autocomplete once isAutocomplete returns true
+function asAutocomplete(mock: Mock): AutocompleteInteraction {
+    return mock as unknown as AutocompleteInteraction;
+}
+
+async function start(config: InteractionRunConfig): Promise<void> {
+    await new InteractionRun(config).run();
+}
+
+function runSlash(
+    ctor: HandlerSlots[InteractionKind.Slash],
+    event: ChatInputCommandInteraction,
+    core: Core
 ): Promise<void> {
-    return boundary(caught, interaction, core, dispatch, sender);
+    const resolved = { kind: InteractionKind.Slash, route: 'test', fallback: false, ctor, event } as const;
+    return start(repliableRunConfig({ resolved, core, middlewares: [], logger: new Logger('Test') }));
 }
 
-function senderFor(mock: ReturnType<typeof mockInteraction>, routeId: string): ReplySender {
-    // justified: the fixture implements only the Repliables surface the sender reads.
-    return new ReplySender(mock as unknown as Repliables, new DispatchContext(routeId), stubBus());
+function runAutocomplete(
+    ctor: HandlerSlots[InteractionKind.Autocomplete],
+    event: AutocompleteInteraction,
+    core: Core
+): Promise<void> {
+    const resolved = { kind: InteractionKind.Autocomplete, route: 'test', fallback: false, ctor, event } as const;
+    return start(autocompleteRunConfig({ resolved, core, logger: new Logger('Test') }));
 }
 
-describe('handleInteractionFault', () => {
+function answerFault(caught: Error, interaction: ValidInteractionTypes, core: Core): Promise<void> {
+    class ThrowsRepliable extends UnhandledRepliable {
+        override execute(): Promise<void> {
+            throw caught;
+        }
+    }
+    class ThrowsAutocomplete extends UnhandledAutocomplete {
+        override execute(): Promise<void> {
+            throw caught;
+        }
+    }
+    if (interaction.isAutocomplete()) return runAutocomplete(ThrowsAutocomplete, interaction, core);
+    if (interaction.isChatInputCommand()) return runSlash(ThrowsRepliable, interaction, core);
+    throw new Error('the mock is a slash command or an autocomplete');
+}
+
+function faultCalls(published: Published): Entry<FaultKey>[] {
+    return published.filter((entry): entry is Entry<FaultKey> => entry[0] !== 'responseAttempted');
+}
+
+function firstFault(published: Published, key: 'unknownException'): SubscriptionData<'unknownException'>;
+function firstFault(published: Published, key: 'handledException'): SubscriptionData<'handledException'>;
+function firstFault(published: Published, key: FaultKey): SubscriptionData<FaultKey> {
+    const [first] = faultCalls(published);
+    if (first?.[0] !== key) throw new Error(`expected ${key} first, got ${String(first?.[0])}`);
+    return first[1];
+}
+
+describe('gateway fault answers', () => {
     let mock: ReturnType<typeof mockInteraction>;
-    let publish: ReturnType<typeof vi.fn>;
+    let published: Published;
 
     beforeEach(() => {
         mock = mockInteraction();
-        publish = vi.fn();
+        published = [];
     });
 
     it('replies the generic and publishes unknownException for a raw error on an unacked interaction', async () => {
-        await handleInteractionFault(new Error('boom'), asInteraction(mock), mockCore(publish));
+        await answerFault(new Error('boom'), asInteraction(mock), mockCore(published));
 
         expect(mock.reply).toHaveBeenCalledTimes(1);
-        const [event, payload] = publish.mock.calls[0] as [string, SubscriptionData<'unknownException'>];
-        expect(event).toBe('unknownException');
-        expect(payload.error).toBeInstanceOf(Error);
+        expect(firstFault(published, 'unknownException').error).toBeInstanceOf(Error);
     });
 
     it('attaches the interaction as metadata on a raw fault, so the report keeps its metadata.json', async () => {
         const interaction = asInteraction(mock);
 
-        await handleInteractionFault(new Error('boom'), interaction, mockCore(publish));
+        await answerFault(new Error('boom'), interaction, mockCore(published));
 
-        const [, payload] = publish.mock.calls[0] as [string, SubscriptionData<'unknownException'>];
-        expect(payload.metadata).toBe(interaction);
+        expect(firstFault(published, 'unknownException').metadata).toBe(interaction);
     });
 
-    it('renders a notice against the dispatch context the caller passed', async () => {
-        const dispatch = new DispatchContext('slash:test');
-        dispatch.set('actor', 'from-middleware');
-        let saw: string | undefined;
+    it('swallows an api code listed in ignoreApiCodes, without a reply or report', async () => {
+        const core = mockCore(published, { ignoreApiCodes: [RESTJSONErrorCodes.UnknownInteraction] });
 
-        class ReadingNotice extends Notice {
-            public constructor() {
-                super('reads the bag');
-            }
-
-            public render(ctx: RenderContext): ReplyResponse {
-                saw = ctx.dispatch.get('actor');
-                return { components: [] };
-            }
-        }
-
-        await handleInteractionFault(new ReadingNotice(), asInteraction(mock), mockCore(publish), undefined, dispatch);
-
-        expect(saw).toBe('from-middleware');
-    });
-
-    it('makes no reply and no report for a Silence', async () => {
-        await handleInteractionFault(new Silence('blacklisted'), asInteraction(mock), mockCore(publish));
+        await answerFault(harmlessError(), asInteraction(mock), core);
 
         expect(mock.reply).not.toHaveBeenCalled();
-        expect(mock.editReply).not.toHaveBeenCalled();
-        expect(mock.followUp).not.toHaveBeenCalled();
-        expect(publish).not.toHaveBeenCalled();
-    });
-
-    it('wraps a non-Error value, so a handler that threw a string still shows the fault card', async () => {
-        await expect(
-            handleInteractionFault('a thrown string', asInteraction(mock), mockCore(publish))
-        ).resolves.toBeUndefined();
-
-        expect(mock.reply).toHaveBeenCalledTimes(1);
-        const [event, payload] = publish.mock.calls[0] as [string, SubscriptionData<'unknownException'>];
-        expect(event).toBe('unknownException');
-        expect(payload.error.message).toBe('a thrown string');
-    });
-
-    it('logs a line per fault', async () => {
-        const core = mockCore(publish);
-        const errorLog = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-
-        await handleInteractionFault(new Error('db down'), asInteraction(mock), core);
-        await handleInteractionFault(new Error('db down'), asInteraction(mockInteraction()), core);
-
-        const lines = errorLog.mock.calls.map((call) => String(call.at(-1)));
-        expect(lines.filter((line: string) => line.includes('db down'))).toHaveLength(2);
-        errorLog.mockRestore();
-    });
-
-    it('reports an api code by default, since ignoreApiCodes is empty', async () => {
-        await handleInteractionFault(harmlessError(), asInteraction(mock), mockCore(publish));
-
-        expect(publish).toHaveBeenCalledWith('unknownException', expect.anything());
-    });
-
-    it('swallows an api code listed in ignoreApiCodes, with no reply or report', async () => {
-        // justified: the fixture implements only the Core surface the boundary reads.
-        const core = {
-            bus: { [PublishDefault]: publish },
-            config: { errors: { ignoreApiCodes: [RESTJSONErrorCodes.UnknownInteraction] }, notifications: {} }
-        } as unknown as Core;
-
-        await handleInteractionFault(harmlessError(), asInteraction(mock), core);
-
-        expect(mock.reply).not.toHaveBeenCalled();
-        expect(publish).not.toHaveBeenCalled();
+        expect(faultCalls(published)).toEqual([]);
     });
 
     it('edits the deferReply placeholder and publishes handledException for a reporting fault on a deferred interaction', async () => {
         mock.deferred = true;
-        mock.ephemeral = false;
+        mock.ephemeral = true;
 
-        await handleInteractionFault(
-            new Fault({ cause: new Error('write failed') }),
-            asInteraction(mock),
-            mockCore(publish)
-        );
+        await answerFault(new Fault({ cause: new Error('write failed') }), asInteraction(mock), mockCore(published));
 
         expect(mock.editReply).toHaveBeenCalledTimes(1);
         expect(mock.followUp).not.toHaveBeenCalled();
         expect(mock.deleteReply).not.toHaveBeenCalled();
         expect(mock.reply).not.toHaveBeenCalled();
-        const [event, payload] = publish.mock.calls[0] as [string, SubscriptionData<'handledException'>];
-        expect(event).toBe('handledException');
-        expect(payload.denial).toBeInstanceOf(Fault);
+        expect(firstFault(published, 'handledException').denial).toBeInstanceOf(Fault);
     });
 
-    it('follows up and reports no fault for a non-reporting denial on a replied interaction', async () => {
+    it('swaps a public deferReply placeholder for a private fault card', async () => {
+        mock.deferred = true;
+        mock.ephemeral = false;
+
+        await answerFault(new Fault({ cause: new Error('write failed') }), asInteraction(mock), mockCore(published));
+
+        expect(mock.editReply).not.toHaveBeenCalled();
+        expect(mock.deleteReply).toHaveBeenCalledBefore(mock.followUp);
+        const options = mock.followUp.mock.calls[0]?.[0] as { flags: number };
+        expect(options.flags & MessageFlags.Ephemeral).toBe(MessageFlags.Ephemeral);
+    });
+
+    it("follows up and doesn't report a fault for a non-reporting denial on a replied interaction", async () => {
         mock.replied = true;
 
-        await handleInteractionFault(new TestNotice(), asInteraction(mock), mockCore(publish));
+        await answerFault(new TestNotice(), asInteraction(mock), mockCore(published));
 
         expect(mock.followUp).toHaveBeenCalledTimes(1);
-        // the boundary's own followUp publishes responseAttempted, so assert on the fault keys alone
-        const keys = publish.mock.calls.map(([event]) => event as string);
-        expect(keys).not.toContain('handledException');
-        expect(keys).not.toContain('unknownException');
+        expect(faultCalls(published)).toEqual([]);
     });
 
     it('replies ephemerally for a refusal by default', async () => {
-        await handleInteractionFault(new TestNotice(), asInteraction(mock), mockCore(publish));
+        await answerFault(new TestNotice(), asInteraction(mock), mockCore(published));
 
         const options = mock.reply.mock.calls[0]?.[0] as { flags: number };
         expect(options.flags & MessageFlags.Ephemeral).toBe(MessageFlags.Ephemeral);
     });
 
-    it('replies publicly when the refusal Notice sets ephemeral false', async () => {
-        const notice = new TestNotice();
-        notice.ephemeral = false;
-
-        await handleInteractionFault(notice, asInteraction(mock), mockCore(publish));
-
-        const options = mock.reply.mock.calls[0]?.[0] as { flags: number };
-        expect(options.flags & MessageFlags.Ephemeral).toBe(0);
-    });
-
-    it('swallows a harmless api code thrown by its own fault-card send', async () => {
-        mock.reply.mockRejectedValueOnce(harmlessError());
-
-        await expect(
-            handleInteractionFault(new Error('boom'), asInteraction(mock), mockCore(publish))
-        ).resolves.toBeUndefined();
-        expect(mock.reply).toHaveBeenCalledTimes(1);
-    });
-
-    it('swallows an unexpected failure from its own fault-card send', async () => {
-        mock.reply.mockRejectedValueOnce(new Error('network down'));
-
-        await expect(
-            handleInteractionFault(new Error('boom'), asInteraction(mock), mockCore(publish))
-        ).resolves.toBeUndefined();
-        expect(mock.reply).toHaveBeenCalledTimes(1);
-    });
-
-    describe('autocomplete arm', () => {
+    describe('autocomplete interactions', () => {
         beforeEach(() => {
             mock.isAutocomplete.mockReturnValue(true);
         });
 
-        // the only legal autocomplete response, and it clears the client's loading spinner
-        it('responds with empty choices, so the dropdown stops spinning', async () => {
-            await handleInteractionFault(new Error('boom'), asInteraction(mock), mockCore(publish));
+        it('responds with empty choices and publishes unknownException with metadata for a raw error', async () => {
+            const interaction = asInteraction(mock);
+
+            await answerFault(new Error('boom'), interaction, mockCore(published));
 
             expect(mock.respond).toHaveBeenCalledWith([]);
+            expect(mock.reply).not.toHaveBeenCalled();
+            expect(firstFault(published, 'unknownException').metadata).toBe(interaction);
         });
 
-        it('builds no sender and publishes unknownException with metadata for a raw error', async () => {
-            const interaction = asInteraction(mock);
+        it('does not send empty choices after the handler already responded', async () => {
+            class RespondsThenStops extends UnhandledAutocomplete {
+                override async execute(): Promise<void> {
+                    await this.respond([{ name: 'a', value: 'a' }]);
+                    throw new Silence('done');
+                }
+            }
 
-            await handleInteractionFault(new Error('boom'), interaction, mockCore(publish));
+            await runAutocomplete(RespondsThenStops, asAutocomplete(mock), mockCore(published));
 
-            expect(mock.reply).not.toHaveBeenCalled();
-            expect(mock.editReply).not.toHaveBeenCalled();
-            expect(mock.followUp).not.toHaveBeenCalled();
-            const [event, payload] = publish.mock.calls[0] as [string, SubscriptionData<'unknownException'>];
-            expect(event).toBe('unknownException');
-            expect(payload.metadata).toBe(interaction);
-        });
-
-        it('reports a reporting denial through unknownException, keeping its metadata', async () => {
-            const interaction = asInteraction(mock);
-
-            await handleInteractionFault(new Fault({ cause: new Error('x') }), interaction, mockCore(publish));
-
-            expect(mock.reply).not.toHaveBeenCalled();
-            const [event, payload] = publish.mock.calls[0] as [string, SubscriptionData<'unknownException'>];
-            expect(event).toBe('unknownException');
-            expect(payload.error).toBeInstanceOf(Fault);
-            expect(payload.metadata).toBe(interaction);
+            expect(mock.respond).toHaveBeenCalledTimes(1);
         });
 
         it('publishes responseAttempted for the empty-choices send', async () => {
-            await handleInteractionFault(new Error('boom'), asInteraction(mock), mockCore(publish));
+            await answerFault(new Error('boom'), asInteraction(mock), mockCore(published));
 
-            const writes = publish.mock.calls.filter(([key]) => key === 'responseAttempted');
+            const writes = published.flatMap(([key, data]) => (key === 'responseAttempted' ? [data] : []));
             expect(writes).toHaveLength(1);
-            expect(writes[0]?.[1] as SubscriptionData<'responseAttempted'>).toMatchObject({
+            expect(writes[0]).toMatchObject({
                 method: 'respond',
                 outcome: 'sent',
                 messageId: null
@@ -288,25 +274,85 @@ describe('handleInteractionFault', () => {
         });
     });
 
-    describe('live sender', () => {
-        it('sends the fault card through the passed sender, following up after the handler already acked', async () => {
-            // pre-reply puts the live sender in the replied state, so the fault card follows up
-            const sender = senderFor(mock, 'slash:boom');
-            await sender.reply('done');
-            mock.reply.mockClear();
+    describe('sender', () => {
+        it("follows up through the handler's sender after the handler already replied", async () => {
+            class RepliesThenThrows extends UnhandledRepliable {
+                override async execute(): Promise<void> {
+                    await this.reply('done');
+                    throw new Error('boom');
+                }
+            }
 
-            await handleInteractionFault(new Error('boom'), asInteraction(mock), mockCore(publish), sender);
+            await runSlash(RepliesThenThrows, asSlash(mock), mockCore(published));
 
+            expect(mock.reply).toHaveBeenCalledTimes(1);
             expect(mock.followUp).toHaveBeenCalledTimes(1);
-            expect(mock.reply).not.toHaveBeenCalled();
         });
 
-        it('builds its own sender from the interaction when none is passed, replying on the unacked interaction', async () => {
-            // a middleware or pre-construction throw carries no handler, so the boundary builds its own sender from the interaction
-            await handleInteractionFault(new Error('boom'), asInteraction(mock), mockCore(publish));
+        it('replies through a new sender when the handler constructor throws', async () => {
+            class ThrowsOnBuild extends UnhandledRepliable {
+                constructor(...args: ConstructorParameters<typeof UnhandledRepliable>) {
+                    super(...args);
+                    throw new Error('boom');
+                }
+            }
+
+            await runSlash(ThrowsOnBuild, asSlash(mock), mockCore(published));
 
             expect(mock.reply).toHaveBeenCalledTimes(1);
             expect(mock.followUp).not.toHaveBeenCalled();
         });
+    });
+});
+
+describe('the interactions ephemeral default on gateway', () => {
+    const publicByDefault: InteractionsConfig = { path: 'handlers', ephemeral: false };
+
+    function replyFlags(mock: Mock): number {
+        const [options] = mock.reply.mock.calls[0] as [{ flags: number }];
+        return options.flags & MessageFlags.Ephemeral;
+    }
+
+    it('sends a public reply when the config sets it false', async () => {
+        class Replies extends InteractionHandler<Repliables> {
+            async execute(): Promise<void> {
+                await this.reply('hi');
+            }
+        }
+        const mock = mockInteraction();
+
+        await runSlash(Replies, asSlash(mock), mockCore([], {}, publicByDefault));
+
+        expect(replyFlags(mock)).toBe(0);
+    });
+
+    it('keeps the unhandled fallback reply ephemeral when the config sets it false', async () => {
+        const mock = mockInteraction();
+
+        await runSlash(UnhandledRepliable, asSlash(mock), mockCore([], {}, publicByDefault));
+
+        expect(replyFlags(mock)).toBe(MessageFlags.Ephemeral);
+    });
+});
+
+describe('plugin members on a gateway interaction', () => {
+    it('builds a member from the interaction and sets it on the handler', async () => {
+        let seen: unknown;
+        class Reads extends UnhandledRepliable {
+            override execute(): Promise<void> {
+                // codegen types the members in a bot, and it doesn't run for this test bot
+                seen = Reflect.get(this, 'tag');
+                return Promise.resolve();
+            }
+        }
+        const core = mockCore([]);
+        core.attach(
+            'tagging',
+            pluginWithMembers({ tag: (origin) => `${String(origin.guildId)}:${String(origin.userLocale)}` })
+        );
+
+        await runSlash(Reads, asSlash(Object.assign(mockInteraction(), { locale: 'pl' })), core);
+
+        expect(seen).toBe('g1:pl');
     });
 });

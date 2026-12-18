@@ -10,7 +10,7 @@
   <a href="https://seedcord.org">Website</a> ·
   <a href="https://seedcord.org/guide">Guide</a> ·
   <a href="https://seedcord.org/docs">Reference</a> ·
-  <a href="https://discord.gg/DzFxY58WXf">Discord</a>
+  <a href="https://seedcord.org/chat/">Discord</a>
 </div>
 
 <br />
@@ -25,11 +25,11 @@
 
 Discord gives a component one string to carry its state, capped at 100 characters. `@seedcord/custom-id` declares what that string holds, packs values into it, and reads them back with the types you declared. The component that mints the id and the code that reads a click share one declaration.
 
-Each id also carries a short hash of its fields. A click on a component built before you changed them throws on decode, so values in the old layout never reach your code.
+Each id also has a short hash of its fields. A click on a component built before you changed them throws on decode, so values in the old layout never reach your code.
 
 Both seedcord transports depend on it, and a seedcord bot imports `CustomId` from its transport. Install it directly to use it with discord.js or any other Discord library, without seedcord. You then match each click to its definition yourself.
 
-seedcord is pre-1.0, so a minor version can break your bot. Each release's changelog says what changed and how to update.
+seedcord finally has a release candidate! The framework is very stable now, though you may need to change your bot if we find things that need small breaking fixes. The changelog will have everything you need to safely update your bot.
 
 ## Installation
 
@@ -57,3 +57,7 @@ client.on(Events.InteractionCreate, (interaction) => {
 ```
 
 The [custom ids guide](https://seedcord.org/guide/components/custom-ids) covers every field type and what `decode` throws. The [reference](https://seedcord.org/docs/packages/custom-id/latest) has the full API.
+
+---
+
+<p align="center"><sub>Built by <a href="https://github.com/materwelonDhruv">@materwelonDhruv</a></sub></p>

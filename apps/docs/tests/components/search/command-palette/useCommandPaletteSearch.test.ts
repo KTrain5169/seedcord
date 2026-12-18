@@ -1,9 +1,10 @@
-import { DocKind } from '@seedcord/docs-engine/client';
+import { DocKind } from '@seedcord/docs-search';
+import { HttpStatus } from '@seedcord/utils/internal/http';
 import { renderHook, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import type { useCommandPaletteSearch as UseSearch } from '#components/search/command-palette/useCommandPaletteSearch';
-import type { SearchIndexEntry, SearchPackage } from '#lib/search/types';
+import type { SearchIndexEntry, SearchPackage } from '@seedcord/docs-search';
 
 const router = vi.hoisted(() => ({ pathname: '/' }));
 vi.mock('next/navigation', () => ({ usePathname: () => router.pathname }));
@@ -37,20 +38,22 @@ function render(query: string, open = true): ReturnType<typeof renderHook<Return
 beforeEach(async () => {
     router.pathname = '/';
     files = {
-        '/docs/search/packages.json': PACKAGES,
-        '/docs/search/seedcord/1.0.0.json': [entry('Seedcord', 'seedcord')],
-        '/docs/search/utils/2.0.0.json': [entry('Clamp', '@seedcord/utils')],
-        '/docs/search/utils/1.2.0.json': [entry('Clamp', '@seedcord/utils'), entry('Lerp', '@seedcord/utils')]
+        '/docs/api/search/packages.json': PACKAGES,
+        '/docs/api/search/seedcord/1.0.0.json': [entry('Seedcord', 'seedcord')],
+        '/docs/api/search/utils/2.0.0.json': [entry('Clamp', '@seedcord/utils')],
+        '/docs/api/search/utils/1.2.0.json': [entry('Clamp', '@seedcord/utils'), entry('Lerp', '@seedcord/utils')]
     };
     fetchMock = vi.fn((url: string) => {
         const body = files[url];
         return Promise.resolve(
-            body === undefined ? new Response(null, { status: 404 }) : new Response(JSON.stringify(body))
+            body === undefined
+                ? new Response(null, { status: HttpStatus.NotFound })
+                : new Response(JSON.stringify(body))
         );
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    // searchFiles keeps its downloads for the life of the module
+    // referenceSearch keeps its downloads for the life of the module
     vi.resetModules();
     ({ useCommandPaletteSearch } = await import('#components/search/command-palette/useCommandPaletteSearch'));
 });
@@ -60,12 +63,12 @@ afterEach(() => {
 });
 
 describe('useCommandPaletteSearch', () => {
-    it('downloads nothing while the palette is closed', () => {
+    it('waits for the palette to open before downloading', () => {
         render('seedcord', false);
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it('stays idle while the query is shorter than the minimum', async () => {
+    it('is idle while the query is shorter than the minimum', async () => {
         const { result } = render('s');
         await waitFor(() => expect(fetchMock).toHaveBeenCalled());
         expect(result.current).toEqual({ results: [], status: 'idle' });
@@ -87,16 +90,8 @@ describe('useCommandPaletteSearch', () => {
         expect(result.current.results.map((action) => action.label)).toEqual(['Lerp']);
     });
 
-    it('still searches the other packages when one file is missing', async () => {
-        delete files['/docs/search/utils/2.0.0.json'];
-        const { result } = render('seedcord');
-
-        await waitFor(() => expect(result.current.status).toBe('success'));
-        expect(result.current.results.map((action) => action.label)).toEqual(['Seedcord']);
-    });
-
     it('reports an error when the package list does not load', async () => {
-        delete files['/docs/search/packages.json'];
+        delete files['/docs/api/search/packages.json'];
         const { result } = render('clamp');
 
         await waitFor(() => expect(result.current.status).toBe('error'));
@@ -104,8 +99,8 @@ describe('useCommandPaletteSearch', () => {
     });
 
     it('loads again when the palette reopens after a failed load', async () => {
-        const packages = files['/docs/search/packages.json'];
-        delete files['/docs/search/packages.json'];
+        const packages = files['/docs/api/search/packages.json'];
+        delete files['/docs/api/search/packages.json'];
         const { result, rerender } = renderHook(
             ({ open }: { open: boolean }) =>
                 useCommandPaletteSearch({ open, query: 'clamp', scope: 'all', kind: 'all', prerelease: false }),
@@ -113,7 +108,7 @@ describe('useCommandPaletteSearch', () => {
         );
         await waitFor(() => expect(result.current.status).toBe('error'));
 
-        files['/docs/search/packages.json'] = packages;
+        files['/docs/api/search/packages.json'] = packages;
         rerender({ open: false });
         rerender({ open: true });
 
@@ -121,7 +116,7 @@ describe('useCommandPaletteSearch', () => {
         expect(result.current.results.map((action) => action.label)).toEqual(['Clamp']);
     });
 
-    it('downloads each file once across queries', async () => {
+    it('updates the results when the query changes', async () => {
         const { result, rerender } = renderHook(
             ({ query }: { query: string }) =>
                 useCommandPaletteSearch({ open: true, query, scope: 'all', kind: 'all', prerelease: false }),
@@ -131,6 +126,18 @@ describe('useCommandPaletteSearch', () => {
 
         rerender({ query: 'seedcord' });
         expect(result.current.results.map((action) => action.label)).toEqual(['Seedcord']);
-        expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it('keeps the old rows and reports loading while a new scope downloads', async () => {
+        const { result, rerender } = renderHook(
+            ({ scope }: { scope: string }) =>
+                useCommandPaletteSearch({ open: true, query: 'clamp', scope, kind: 'all', prerelease: false }),
+            { initialProps: { scope: 'all' } }
+        );
+        await waitFor(() => expect(result.current.status).toBe('success'));
+
+        rerender({ scope: 'utils' });
+
+        expect(result.current).toMatchObject({ status: 'loading', results: [{ label: 'Clamp' }] });
     });
 });

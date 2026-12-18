@@ -1,0 +1,28 @@
+import { InteractionKind } from '@seedcord/core';
+import { DispatchContext } from '@seedcord/core/internal';
+import { describe, expect, it } from 'vite-plus/test';
+
+import { interactionFaultReport } from '#miscellaneous/faultReports';
+
+import type { ValidInteractionTypes } from '#src/handlers/interactionTypes';
+import type { Guild, User } from 'discord.js';
+
+// justified: the fixtures carry the fields that the mapping reads plus djs baggage it must strip
+const guild = { id: 'g1', name: 'Guild One', members: {} } as unknown as Guild;
+const user = { id: 'u1', username: 'uname', client: {} } as unknown as User;
+
+// justified: the fixture implements only the interaction fields interactionFaultReport reads
+const interaction = { user, guild, guildId: 'g1', channelId: 'c1', id: 'i1' } as unknown as ValidInteractionTypes;
+
+describe('fault reports', () => {
+    it('reports an interaction under its route, with scalar actors and the command from the dispatch', () => {
+        const report = interactionFaultReport(interaction, new DispatchContext(InteractionKind.Slash, 'ban'));
+
+        expect(report).toMatchObject({
+            origin: 'slash:ban',
+            source: { kind: 'interaction', interactionKind: 'slash', command: 'ban', userId: 'u1' }
+        });
+        expect(report.guild).toEqual({ id: 'g1', name: 'Guild One' });
+        expect(report.user).toEqual({ id: 'u1', username: 'uname' });
+    });
+});

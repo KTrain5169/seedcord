@@ -1,38 +1,25 @@
-import { once } from 'node:events';
-import { createServer } from 'node:http';
-
-import { bindBotColor, busLoggerOf, connectDevChannel, getDevChannel, HmrManager } from '@seedcord/core/internal';
+import { REST } from '@discordjs/rest';
+import { bindBotColor, busLoggerOf, HostHmr } from '@seedcord/core/internal';
 import { CoordinatedShutdown, CoordinatedStartup, ServerHost } from '@seedcord/core/node';
-import { DRAIN_TASK_TIMEOUT_MS, HealthResponder, ShutdownPhase, StartupPhase } from '@seedcord/core/node/internal';
-import { paint, SeedcordErrorCode } from '@seedcord/errors';
-import { SeedcordError } from '@seedcord/errors/internal';
+import { ShutdownPhase, StartupPhase } from '@seedcord/core/node/internal';
 import { Logger } from '@seedcord/logger';
-import { HostAugmentTarget, HostListenHost, HostStartup, HostVersion, SeedcordBrand } from '@seedcord/types/internal';
-import { isPortInUse } from '@seedcord/utils/internal';
+import { HostReader, HostAugmentTarget, HostVersion, SeedcordBrand } from '@seedcord/types/internal';
 import { Envapter } from 'envapt';
 
+import { httpReader } from '#handlers/httpReader';
 import { HttpStartupTasks } from '#src/HttpStartupTasks';
 import { InteractionsService } from '#src/InteractionsService';
 import { usernameOf } from '#src/username';
 import { version as packageVersion } from '#src/version';
 
-import { NodeEndpoint } from './NodeEndpoint';
-import { toWebRequest, writeWebResponse } from './webBridge';
-
 import type { HttpServerConfig } from '#interfaces/Config';
-import type { REST } from '@discordjs/rest';
-import type { Bus } from '@seedcord/core';
-import type { IRateLimiter } from '@seedcord/types';
+import type { DiscordAnswers } from '@seedcord/core/internal';
 import type { SeedcordInstance } from '@seedcord/types/internal';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-
-const DEFAULT_PORT = 3000;
-const SERVER_SHUTDOWN_TIMEOUT_MS = 5000;
 
 /**
  * The HTTP-interactions bot on node. `start()` loads handlers from `config.bot.interactions.path`
- * and binds a server on `port`. With `port: false`, your own server passes requests to `fetch()`.
+ * and binds a server on `server.port`. With `server: { port: false }`, your own server passes
+ * requests to `fetch()`.
  *
  * Shutdown waits up to 5s for interactions that are still running.
  */
@@ -46,54 +33,39 @@ export class Seedcord extends ServerHost<'http'> implements SeedcordInstance {
     /** @internal */
     public readonly [HostVersion]: string = packageVersion;
     /** @internal */
-    public [HostListenHost]?: string | undefined;
+    public readonly [HostReader] = httpReader;
 
     /** Discord REST client built from `bot.restOptions`. `start()` sets the token. */
     public readonly rest: REST;
 
-    /** @see {@link IRateLimiter} */
-    public readonly rateLimiter: IRateLimiter;
-
-    /** @see {@link Bus} */
-    public readonly bus: Bus;
-
     readonly #service: InteractionsService;
-    readonly #endpoint: NodeEndpoint;
-    readonly #hmrManager: HmrManager;
-    readonly #logger = new Logger('Server', { channel: 'bot' });
+    readonly #logger = new Logger('Bot', { channel: 'bot' });
 
-    #server?: Server;
-    #boundPort?: number;
     #fetchedUsername?: string | undefined;
 
     public readonly config: HttpServerConfig;
 
     /**
-     * @throws A **SeedcordError** when another `Seedcord` exists in this process and has not shut down.
-     * @throws A **SeedcordError** when the running Node or Bun is older than the range in `engines`.
+     * @throws A **SeedcordError** with `CoreSingletonViolation` when another `Seedcord` exists in this process and has not shut down.
+     * @throws A **SeedcordError** with `UnsupportedRuntimeVersion` when the running Node or Bun is older than the range in `engines`.
      */
     constructor(config: HttpServerConfig) {
-        super('http', new CoordinatedShutdown(config.lifecycle?.shutdownDeadline), new CoordinatedStartup());
+        super('http', new CoordinatedShutdown(config.lifecycle?.shutdownDeadline), new CoordinatedStartup(), config.kv);
         this.config = config;
 
         bindBotColor(() => this.config.botColor);
 
-        this.#service = new InteractionsService(this, config, config.bot.restOptions);
+        this.#service = new InteractionsService(this, config, new REST(config.bot.restOptions));
         this.rest = this.#service.rest;
-        this.rateLimiter = this.#service.rateLimiter;
-        this.bus = this.#service.bus;
-        this.#endpoint = new NodeEndpoint(
-            this.#service,
-            this.#logger,
-            HealthResponder.fromOption(config.healthCheck),
-            this[HostStartup]
-        );
-
-        this.#hmrManager = new HmrManager();
-        this.#hmrManager.init(connectDevChannel());
 
         this.#registerStartupTasks();
-        this.#registerShutdownTasks();
+        // otherwise @discordjs/rest's sweep intervals keep this client, and
+        // its listeners keep this host, alive after a seedcord dev restart
+        this.shutdown.addTask(ShutdownPhase.Logout, 'stop-rest', () => {
+            this.rest.clearHashSweeper();
+            this.rest.clearHandlerSweeper();
+            return Promise.resolve();
+        });
     }
 
     /** The bot's discord username, populated by the ready fetch. */
@@ -101,45 +73,22 @@ export class Seedcord extends ServerHost<'http'> implements SeedcordInstance {
         return this.#fetchedUsername;
     }
 
-    /** The bound server port, set once `start()` is listening. Stays `undefined` with `port: false`. */
-    public get port(): number | undefined {
-        return this.#boundPort;
-    }
-
     /**
      * Starts the host and runs the startup tasks.
      */
     public start(): Promise<this> {
-        const starting = this.init();
-        this.#endpoint.startWith(starting);
-        return starting;
+        return this.init();
     }
 
-    /**
-     * Answers one request to the interactions endpoint. Mount it in your own server when the
-     * config sets `port: false`.
-     *
-     * Rejects with `CoreFetchBeforeStart` until `start()` is called. A request that arrives while
-     * `start()` runs waits for all of startup, the command deploy included. Answers 503 once
-     * shutdown begins or `start()` fails.
-     *
-     * @example
-     * ```ts
-     * // Hono passes the untouched request through c.req.raw
-     * const seedcord = new Seedcord({ ...config, port: false });
-     * await seedcord.start();
-     *
-     * const app = new Hono();
-     * app.post('/interactions', (c) => seedcord.fetch(c.req.raw));
-     * ```
-     */
-    public fetch(request: Request): Promise<Response> {
-        return this.#endpoint.fetch(request);
+    /** @internal */
+    protected override get discordAnswers(): DiscordAnswers {
+        return this.#service.answers;
     }
 
     #registerStartupTasks(): void {
         const tasks = new HttpStartupTasks(this, this.#service);
-        if (Envapter.isDevelopment || Envapter.isTest) tasks.registerHmr(this.#hmrManager);
+        const hmr = this[HostHmr];
+        if (hmr) tasks.registerHmr(hmr);
 
         this.startup.addTask(StartupPhase.Configuration, 'bus-initialization', async () => {
             busLoggerOf(this.bus).utils.initialization('Subscribers', 'start');
@@ -147,14 +96,13 @@ export class Seedcord extends ServerHost<'http'> implements SeedcordInstance {
             busLoggerOf(this.bus).utils.initialization('Subscribers', 'end');
         });
 
-        const interactions = this.#service.interactions;
-        if (interactions) {
-            this.startup.addTask(StartupPhase.Configuration, 'interactions-initialization', async () => {
-                interactions.logger.utils.initialization('Interactions', 'start');
-                await interactions.init();
-                interactions.logger.utils.initialization('Interactions', 'end');
-            });
-        }
+        const { interactions, events } = this.#service;
+        this.startup.addTask(StartupPhase.Configuration, 'interactions-initialization', async () => {
+            interactions.logger.utils.initialization('Interactions', 'start');
+            await interactions.init();
+            interactions.logger.utils.initialization('Interactions', 'end');
+        });
+        this.startup.addTask(StartupPhase.Configuration, 'events-initialization', () => events.init());
 
         this.startup.addTask(StartupPhase.Configuration, 'authenticate', () => {
             this.#service.authenticate();
@@ -164,27 +112,9 @@ export class Seedcord extends ServerHost<'http'> implements SeedcordInstance {
         // the Login tasks read the token authenticate sets
         tasks.addDiscordTasks();
 
-        this.startup.addTask(StartupPhase.Ready, 'http-server', () => {
-            const { port = DEFAULT_PORT } = this.config;
-            return port === false ? Promise.resolve() : this.#listen(port);
-        });
-
         if (!Envapter.isTest) {
             this.startup.addTask(StartupPhase.Ready, 'identity', () => this.#fetchUsername());
         }
-    }
-
-    #registerShutdownTasks(): void {
-        this.shutdown.addTask(ShutdownPhase.Unbind, 'close-endpoint', () => {
-            this.#endpoint.close();
-            return Promise.resolve();
-        });
-        this.shutdown.addTask(
-            ShutdownPhase.Drain,
-            'drain-inflight',
-            () => this.#endpoint.drain(),
-            DRAIN_TASK_TIMEOUT_MS
-        );
     }
 
     /** The bot's Discord application id. Throws if you read it before the Configuration phase. */
@@ -192,57 +122,7 @@ export class Seedcord extends ServerHost<'http'> implements SeedcordInstance {
         return this.#service.applicationId;
     }
 
-    async #listen(port: number): Promise<void> {
-        const server = createServer((incoming, outgoing) => {
-            void (async () => {
-                const response = await this.#endpoint.answer(await toWebRequest(incoming));
-                // node's close() leaves a busy connection open once it goes idle
-                if (!server.listening) outgoing.setHeader('connection', 'close');
-                await writeWebResponse(response, outgoing);
-            })().catch((error: unknown) => {
-                // a swallowed throw would hang the client with no cause
-                outgoing.destroy(Error.isError(error) ? error : new Error(String(error)));
-            });
-        });
-        this.#server = server;
-
-        server.listen(port, this[HostListenHost]);
-        try {
-            await once(server, 'listening');
-        } catch (error: unknown) {
-            if (!isPortInUse(error)) throw error;
-            throw new SeedcordError(SeedcordErrorCode.PortInUse, [port, 'port'], { cause: error });
-        }
-        // justified: address() is AddressInfo once a TCP server is listening
-        this.#boundPort = (server.address() as AddressInfo).port;
-        this.#logger.info(`Interactions server listening on port ${paint.sky.bold(String(this.#boundPort))}`);
-        getDevChannel()?.send('seedcord:server-listening', { port: this.#boundPort });
-
-        this.shutdown.addTask(
-            ShutdownPhase.Unbind,
-            'stop-http-server',
-            () => this.#stopServer(),
-            SERVER_SHUTDOWN_TIMEOUT_MS
-        );
-    }
-
     async #fetchUsername(): Promise<void> {
         this.#fetchedUsername = await usernameOf(this.rest, this.#logger);
-    }
-
-    #stopServer(): Promise<void> {
-        const server = this.#server;
-        if (!server?.listening) return Promise.resolve();
-
-        return new Promise((resolveClose, rejectClose) => {
-            server.close((err) => {
-                if (err) {
-                    rejectClose(err);
-                    return;
-                }
-                this.#logger.info(paint.coral.bold('Interactions server stopped'));
-                resolveClose();
-            });
-        });
     }
 }

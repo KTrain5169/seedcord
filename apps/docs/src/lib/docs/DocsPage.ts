@@ -1,6 +1,6 @@
+import { BRAND_COLORS } from '@seedcord/brand';
 import { buildPackageBasePath, DEFAULT_VERSION } from '@seedcord/docs-engine/client';
 import { ogPageCardAlt } from '@seedcord/ui/OgCard';
-import { BRAND } from '@seedcord/ui/palette';
 
 import { CARD, TWIN } from '@seedcord/ui/PageAsset';
 import { plainSummary } from '#lib/docs/plainSummary';
@@ -10,17 +10,18 @@ import { canonicalUrl, OG_IMAGE_H, OG_IMAGE_W, OG_SITE_NAME, SITE_DESCRIPTION, S
 import type { EntityModel, PackageCatalogEntry, PackageVersionCatalog } from '#lib/docs/types';
 import type { OgPageCardProps } from '@seedcord/ui/OgCard';
 import type { Metadata } from 'next';
+import type { Except } from 'type-fest';
 
-export type DocsCard = Omit<OgPageCardProps, 'domain'>;
+export type DocsCard = Except<OgPageCardProps, 'domain'>;
 
 export function rootCard(): DocsCard {
-    return { pill: 'docs', accent: BRAND.seedDark, meta: [], name: 'Reference', description: SITE_DESCRIPTION };
+    return { pill: 'docs', accent: BRAND_COLORS.seedDark, meta: [], name: 'Reference', description: SITE_DESCRIPTION };
 }
 
 export function packageCard(entry: PackageCatalogEntry, version: PackageVersionCatalog): DocsCard {
     return {
         pill: 'package',
-        accent: BRAND.seedDark,
+        accent: BRAND_COLORS.seedDark,
         meta: [version.label],
         name: entry.label,
         description: entry.description
@@ -41,7 +42,7 @@ export function entityCard(entity: EntityModel, version: PackageVersionCatalog):
 export function notFoundCard(): DocsCard {
     return {
         pill: '404',
-        accent: BRAND.seedDark,
+        accent: BRAND_COLORS.seedDark,
         meta: [],
         name: 'Not found',
         description: 'This documentation page does not exist.'
@@ -70,7 +71,7 @@ interface PageFacts {
     image: string;
     markdownPath?: string;
     isArticle?: boolean;
-    // `undefined` drops the page from the index
+    // `undefined` marks the page noindex
     canonicalPath?: string | undefined;
 }
 
@@ -141,10 +142,10 @@ export class DocsPage {
             description,
             alternates: {
                 canonical: url,
-                ...(markdownPath ? { types: { 'text/markdown': canonicalUrl(markdownPath) } } : {})
+                ...(markdownPath && { types: { 'text/markdown': canonicalUrl(markdownPath) } })
             },
-            // google merges a canonical between near-duplicates. a dropped symbol has no page to merge into
-            ...(canonicalPath === undefined ? { robots: { index: false, follow: true } } : {}),
+            // google merges a canonical between near-duplicates. a symbol missing from latest doesn't have a page to merge into
+            ...(canonicalPath === undefined && { robots: { index: false, follow: true } }),
             openGraph: {
                 type: isArticle ? 'article' : 'website',
                 siteName: OG_SITE_NAME,

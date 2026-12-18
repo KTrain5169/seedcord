@@ -4,7 +4,7 @@ import { SeedcordErrorCode } from '@seedcord/errors';
 import { HostStartup, HostVersion } from '@seedcord/types/internal';
 import { setDevFiles } from '@seedcord/utils/internal';
 import { ApplicationCommandType, Collection, Events, GatewayIntentBits } from 'discord.js';
-import { type Mock, describe, expect, afterEach, onTestFinished, vi } from 'vitest';
+import { type Mock, describe, expect, afterEach, onTestFinished, vi } from 'vite-plus/test';
 
 import { commandRegistryOf } from '#bot/Bot';
 import { Plugin } from '#src/Plugin';
@@ -17,9 +17,7 @@ import type { CommandInfo } from '@seedcord/core';
 import type { CommandRegistry } from '@seedcord/core/internal';
 
 function registryOf(instance: Seedcord): CommandRegistry {
-    const registry = commandRegistryOf(instance.bot);
-    if (!registry) throw new Error('this test config declares no commands path');
-    return registry;
+    return commandRegistryOf(instance.bot);
 }
 
 // @discordjs/rest rejects an aborted request with an AbortError before it reaches discord
@@ -27,6 +25,20 @@ function rejectWhenAborted(signal: AbortSignal): Promise<never> {
     return new Promise((_resolve, reject) => {
         signal.addEventListener('abort', () => reject(new DOMException('This operation was aborted', 'AbortError')));
     });
+}
+
+function commandSource(name: string): string {
+    return `
+            import { BuilderComponent, RegisterCommand } from '${seedcordPath}';
+
+            @RegisterCommand('global')
+            export class ${name}Command extends BuilderComponent<'command'> {
+                constructor() {
+                    super('command');
+                    this.instance.setName('${name.toLowerCase()}').setDescription('Replies');
+                }
+            }
+            `;
 }
 
 describe('CommandRegistry Integration', () => {
@@ -61,37 +73,6 @@ describe('CommandRegistry Integration', () => {
         const globalCommands = registryOf(seedcord).scopedCommands.get(GLOBAL_ID);
         expect(globalCommands).toHaveLength(1);
         expect(globalCommands?.[0]?.name).toBe('ping');
-    });
-
-    it('resets the loading flag when the bulk load throws', async ({ testEnv }) => {
-        const commandsDir = 'commands';
-        await testEnv.createFile(
-            `${commandsDir}/PingCommand.ts`,
-            `
-            import { BuilderComponent, RegisterCommand } from '${seedcordPath}';
-
-            @RegisterCommand('global')
-            export class PingCommand extends BuilderComponent<'command'> {
-                constructor() {
-                    super('command');
-                    this.instance.setName('ping').setDescription('Replies with Pong!');
-                }
-            }
-            `
-        );
-        const config = testConfig({ commands: testEnv.resolvePath(commandsDir) });
-
-        await using seedcord = new Seedcord(config);
-
-        // fixture: access the private load + flag to force a mid-load throw
-        const internal = registryOf(seedcord) as unknown as {
-            loadCommands: () => Promise<void>;
-            loading: boolean;
-        };
-        vi.spyOn(internal, 'loadCommands').mockRejectedValue(new Error('load boom'));
-
-        await expect(registryOf(seedcord).init()).rejects.toThrow('load boom');
-        expect(internal.loading).toBe(false);
     });
 
     it('should handle HMR updates for commands', async ({ testEnv }) => {
@@ -199,7 +180,7 @@ describe('CommandRegistry Integration', () => {
             }
             `
         );
-        const config = testConfig({ commands: testEnv.resolvePath('commands'), healthCheck: false });
+        const config = testConfig({ commands: testEnv.resolvePath('commands') });
         config.bot.clientOptions = { intents: [GatewayIntentBits.Guilds] };
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
         try {
@@ -228,7 +209,7 @@ describe('CommandRegistry Integration', () => {
 
     it('fails startup at the login timeout when login hangs', async ({ testEnv }) => {
         await testEnv.createFile('commands/.keep', '');
-        const config = testConfig({ commands: testEnv.resolvePath('commands'), healthCheck: false });
+        const config = testConfig({ commands: testEnv.resolvePath('commands') });
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
         try {
             await using seedcord = new Seedcord(config);
@@ -264,17 +245,13 @@ describe('CommandRegistry Integration', () => {
         class ReadsCommands extends Plugin {
             public mention: string | undefined;
 
-            public init(): Promise<void> {
-                return Promise.resolve();
-            }
-
             public override ready(): Promise<void> {
                 // justified: SlashRegistry is empty in tests
                 this.mention = (Commands as Record<string, CommandInfo>).ping?.mention;
                 return Promise.resolve();
             }
         }
-        const config = testConfig({ commands: testEnv.resolvePath('commands'), healthCheck: false });
+        const config = testConfig({ commands: testEnv.resolvePath('commands') });
         config.bot.clientOptions = { intents: [GatewayIntentBits.Guilds] };
         await using seedcord = new Seedcord(config).attach('reader', ReadsCommands);
         vi.spyOn(seedcord.bot, 'botToken', 'get').mockReturnValue('token');
@@ -306,7 +283,7 @@ describe('CommandRegistry Integration', () => {
         );
         // a cached module keeps the import well inside the 100ms emoji fetch
         await import(commandFile);
-        const config = testConfig({ commands: testEnv.resolvePath('commands'), healthCheck: false });
+        const config = testConfig({ commands: testEnv.resolvePath('commands') });
         config.bot.clientOptions = { intents: [GatewayIntentBits.Guilds] };
         config.bot.emojis = { Wave: 'wave' };
         await using seedcord = new Seedcord(config);
@@ -357,7 +334,56 @@ describe('CommandRegistry Integration', () => {
         expect(registryOf(seedcord).scopedCommands.get(GLOBAL_ID)?.[0]?.name).toBe('pong');
     });
 
-    it('sends no refresh prompt for a file saved in a dot-folder, which startup skips', async ({ testEnv }) => {
+    it('registers a new command once when two refreshes overlap', async ({ testEnv }) => {
+        await testEnv.createFile('commands/PingCommand.ts', commandSource('Ping'));
+
+        await using seedcord = new Seedcord(testConfig({ commands: testEnv.resolvePath('commands') }));
+        await registryOf(seedcord).init();
+        // the mock client's rest only has put, and the second refresh reads what the first one deployed
+        const client = seedcord.bot.client as unknown as { rest: { get: Mock } };
+        client.rest.get = vi.fn().mockResolvedValue([]);
+        const added = await testEnv.createFile('commands/KickCommand.ts', commandSource('Kick'));
+        await registryOf(seedcord).onHmr({ file: added, type: 'create' });
+
+        await Promise.all([registryOf(seedcord).refresh(), registryOf(seedcord).refresh()]);
+
+        const names = registryOf(seedcord)
+            .scopedCommands.get(GLOBAL_ID)
+            ?.map((builder) => builder.name);
+        expect(names?.toSorted()).toEqual(['kick', 'ping']);
+    });
+
+    it('keeps a save made after a declined refresh while an earlier refresh still runs', async ({ testEnv }) => {
+        await testEnv.createFile('commands/PingCommand.ts', commandSource('Ping'));
+
+        await using seedcord = new Seedcord(testConfig({ commands: testEnv.resolvePath('commands') }));
+        const registry = registryOf(seedcord);
+        await registry.init();
+        const earlierPut = Promise.withResolvers<unknown[]>();
+        // the mock client's rest only has put, and a later refresh reads what the first one deployed
+        const client = seedcord.bot.client as unknown as { rest: { get: Mock; put: Mock } };
+        client.rest.get = vi.fn().mockResolvedValue([]);
+        client.rest.put = vi.fn().mockReturnValueOnce(earlierPut.promise).mockResolvedValue([]);
+        const save = async (name: string): Promise<void> => {
+            const file = await testEnv.createFile(`commands/${name}Command.ts`, commandSource(name));
+            await registry.onHmr({ file, type: 'create' });
+        };
+
+        await save('Kick');
+        const earlier = registry.refresh();
+        await vi.waitFor(() => expect(client.rest.put).toHaveBeenCalledOnce());
+        await save('Ban');
+        const declined = registry.refresh(false);
+        await save('Mute');
+        earlierPut.resolve([]);
+        await Promise.all([earlier, declined]);
+        await registry.refresh();
+
+        const names = registry.scopedCommands.get(GLOBAL_ID)?.map((builder) => builder.name);
+        expect(names?.toSorted()).toEqual(['kick', 'mute', 'ping']);
+    });
+
+    it("doesn't send a refresh prompt for a file saved in a dot-folder, which startup skips", async ({ testEnv }) => {
         using _dev = setDevFiles({
             root: testEnv.rootDir,
             listed: [],

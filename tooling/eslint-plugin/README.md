@@ -10,7 +10,7 @@
   <a href="https://seedcord.org">Website</a> ·
   <a href="https://seedcord.org/guide">Guide</a> ·
   <a href="https://seedcord.org/docs">Reference</a> ·
-  <a href="https://discord.gg/DzFxY58WXf">Discord</a>
+  <a href="https://seedcord.org/chat/">Discord</a>
 </div>
 
 <br />
@@ -23,11 +23,11 @@
 
 ## About
 
-`@seedcord/eslint-plugin` has the ESLint rules for seedcord bots. Each one catches a seedcord mistake that still compiles, like a handler with no route decorator, which never registers. Its `seedcord` preset also turns on [`eslint-plugin-discordjs`](https://www.npmjs.com/package/eslint-plugin-discordjs)'s `recommended` rules.
+`@seedcord/eslint-plugin` has the ESLint rules for seedcord bots. Each one catches a seedcord mistake that still compiles, like a handler without a route decorator, which never registers. Its `seedcord` preset also turns on [`eslint-plugin-discordjs`](https://www.npmjs.com/package/eslint-plugin-discordjs)'s `recommended` rules.
 
 Install it in a seedcord bot that has its own ESLint config. A bot on [`@seedcord/eslint-config`](https://www.npmjs.com/package/@seedcord/eslint-config) already has it, through `registerSeedcordPlugin`.
 
-seedcord is pre-1.0, so a minor version can break your lint setup. Each release's changelog says what changed and how to update.
+seedcord finally has a release candidate! The framework is very stable now, though you may need to change your lint setup if we find things that need small breaking fixes. The changelog will have everything you need to safely update your lint setup.
 
 ## Installation
 
@@ -81,3 +81,7 @@ Every rule runs at `error` in the preset.
 | [use-paint-in-logs](docs/rules/use-paint-in-logs.md) | chalk inside a logger call |
 
 <!-- prettier-ignore-end -->
+
+---
+
+<p align="center"><sub>Built by <a href="https://github.com/materwelonDhruv">@materwelonDhruv</a></sub></p>

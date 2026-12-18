@@ -1,6 +1,6 @@
 ---
 title: Handling messages
-description: Read the text of messages in a gateway event handler, and turn on the Message Content intent that Discord requires for it.
+description: Read what people type in chat, like a !ping prefix command, in a gateway event handler, and turn on the Message Content intent Discord requires.
 ---
 
 Most bots start by reacting to what people type. With the `GuildMessages` intent, a `messageCreate` handler runs for every message in every server your bot is in. Reading what that message says is a separate permission Discord controls. If `@RegisterEvent` and `this.event` are new to you, start with [Your first event handler](/events).
@@ -21,13 +21,13 @@ export class Echo extends EventHandler<Events.MessageCreate> {
 }
 ```
 
-Without the Message Content intent, `Echo` logs an empty string every time.
+Without the Message Content intent, `Echo` logs an empty string for an ordinary server message.
 
 ```txt output
 content: ""
 ```
 
-Nothing throws, so you only notice when a feature quietly never matches. The compiler can't warn you either, since `text` is typed `string` with or without the intent.
+Nothing throws, so you only notice when a feature quietly never matches. TS can't warn you either because `text` is typed `string` with or without the intent.
 
 ## What the intent gates
 
@@ -49,35 +49,37 @@ Discord sends the real content in these five cases, whatever intents you set. If
 
 {/* prettier-ignore-end */}
 
-A bot that answers mentions can read those messages in full without a privileged intent. `Mentioned` returns early unless the message mentions your bot.
+Attach [`MentionPrefix`](ref:gateway/MentionPrefix) to a handler that needs to read the message content to answer commands like `@bot ping`.
 
 ```ts twoslash title="src/events/Mentioned.ts"
 import {
     EventHandler,
     Gated,
     IgnoreBots,
+    MentionPrefix,
     RegisterEvent
 } from '@seedcord/gateway';
 import { Events } from 'discord.js';
 // ---cut---
-@Gated(IgnoreBots)
+@Gated(IgnoreBots, MentionPrefix)
 @RegisterEvent([Events.MessageCreate])
 export class Mentioned extends EventHandler<Events.MessageCreate> {
     public async execute(): Promise<void> {
         const [message] = this.event;
-        if (!message.mentions.users.has(message.client.user.id))
-            return;
-
         await message.reply(`hey ${message.author.displayName}`);
     }
 }
 ```
 
-[`@Gated`](ref:gateway/Gated) with [`IgnoreBots`](ref:gateway/IgnoreBots) stops the handler on a message from any bot, including your own. Without it, `Mentioned` would answer another bot that mentions yours. Two bots like that can reply to each other forever. The [gate catalog](/checks/gates) lists the other checks.
+Your handler only runs for a message that starts with a mention of your bot. It ignores a reply that pings your bot and a message that mentions your bot later in the text. If an edit should run the command, register `messageUpdate` too and handle both events with [`this.match()`](/events/several-events). The gate then passes an edit only when the edit adds the mention.
+
+With `Partials.Message`, discord.js also emits an edit to an uncached message, and that would run the command again.
+
+[`@Gated`](ref:core/Gated) with [`IgnoreBots`](ref:gateway/IgnoreBots) stops the handler on a message from any bot, including your own. Without it, `Mentioned` would answer another bot that mentions yours. Two bots like that can reply to each other forever.
 
 ## Turning the intent on
 
-When your bot does need every message's text, like an auto-moderator scanning for banned words, you turn the intent on in two places. Turn on **Message Content** in the developer portal under your application's **Bot** tab, then add the intent to `clientOptions`. If you flip only the portal switch, the text stays empty. If you add only the client intent, Discord closes the connection with close code 4014, "Disallowed intent(s)".
+When your bot does need every message's text (like an auto-moderator scanning for banned words), you need to turn the intent on in two places. Turn on **Message Content** in the developer portal under your application's **Bot** tab, then add the intent to `clientOptions`. Make sure to do both otherwise Discord will close the connection with close code 4014, "Disallowed intent(s)".
 
 ```ts twoslash title="src/bot.ts"
 import { resolve } from 'node:path';
@@ -85,14 +87,9 @@ import { resolve } from 'node:path';
 import { Seedcord } from '@seedcord/gateway';
 import { GatewayIntentBits } from 'discord.js';
 
-const rest = {
-    interactions: { path: null },
-    commands: { path: null }
-} as const;
 // ---cut---
 export const seedcord = new Seedcord({
     bot: {
-        ...rest,
         clientOptions: {
             intents: [
                 GatewayIntentBits.Guilds,
@@ -101,8 +98,7 @@ export const seedcord = new Seedcord({
             ]
         },
         events: { path: resolve(import.meta.dirname, './events') }
-    },
-    subscribers: { path: null }
+    }
 });
 ```
 
@@ -110,8 +106,8 @@ export const seedcord = new Seedcord({
 
 ## Prefix commands and the intent review
 
-Message Content is a privileged intent. Once more than 10,000 unique users can see your app, Discord requires you to apply for it. You reapply every year to keep it. When slash commands could do the same job, Discord can deny the request.
+Message Content is a privileged intent. Once more than 10,000 unique users can see your app, Discord requires you to apply for it. You'll also need to reapply every year to keep it. You can only enable the intent if your bot needs it to work.
 
-Don't build commands on a prefix like `!help` or `?play`. Make them slash commands. Discord's page on avoiding a privileged intent opens its checklist with this question: "Is my bot using prefix commands (`!help`, `?play`) that could be migrated to slash commands?"
+That's why you should build slash commands, and skip prefixes like `!help` or `?play`. Discord's page on avoiding a privileged intent opens its checklist with this question: "Is my bot using prefix commands (`!help`, `?play`) that could be migrated to slash commands?"
 
-A slash command runs without a privileged intent. It also gives you typed options and a place in Discord's command picker. [Commands](/commands) covers slash commands. A message context menu command is the other route, since it receives the full message, content included.
+A [slash command](/commands) runs without a privileged intent. It also gives you typed options and a place in Discord's command picker. A message context menu command is the other route because it receives the full message, including its content.

@@ -1,30 +1,39 @@
 import { SeedcordErrorCode, paint } from '@seedcord/errors';
 import { SeedcordRangeError } from '@seedcord/errors/internal';
+import { LoggerChannelRegistry } from '@seedcord/logger';
 
 import { CoordinatedLifecycle } from '#src/lifecycle/CoordinatedLifecycle';
 import { ShutdownPhase } from '#src/lifecycle/phases';
 import { settleWithin } from '#src/lifecycle/withTimeout';
 
 import type { LifecycleTask } from '#src/lifecycle/LifecycleTypes';
+import type { TaskShutdownPhase } from '#src/lifecycle/phases';
+import type { ArrayTail } from 'type-fest';
+
+/** Adds work to a node bot's shutdown, in any phase before `ShutdownPhase.Release`. */
+export interface ShutdownTasks {
+    addTask(phase: TaskShutdownPhase, ...rest: ArrayTail<Parameters<CoordinatedShutdown['addTask']>>): void;
+}
 
 const PHASE_ORDER: ShutdownPhase[] = [
     ShutdownPhase.Unbind,
     ShutdownPhase.Drain,
     ShutdownPhase.Disconnect,
-    ShutdownPhase.Logout
+    ShutdownPhase.Logout,
+    ShutdownPhase.Release
 ];
 
-// gives the logger's file sink time to flush before process.exit
-const LOG_FLUSH_DELAY_MS = 3000;
+const SHUTDOWN_SIGNALS: NodeJS.Signals[] = ['SIGTERM', 'SIGINT'];
 
-// 25s plus LOG_FLUSH_DELAY_MS stays under kubernetes' 30s SIGKILL window
+const LOG_FLUSH_TIMEOUT_MS = 3000;
+
+// 25s plus LOG_FLUSH_TIMEOUT_MS is under kubernetes' 30s SIGKILL window
 const DEFAULT_SHUTDOWN_DEADLINE_MS = 25_000;
 
 export class CoordinatedShutdown extends CoordinatedLifecycle<ShutdownPhase> {
     #running?: Promise<void>;
     #exitCode = 0;
-    #onSigTerm: (() => void) | null = null;
-    #onSigInt: (() => void) | null = null;
+    readonly #signalHandlers = new Map<NodeJS.Signals, () => void>();
     #startupGate?: Promise<void>;
     #deadlineMs = DEFAULT_SHUTDOWN_DEADLINE_MS;
     #phasesExpireAt = Infinity;
@@ -49,9 +58,9 @@ export class CoordinatedShutdown extends CoordinatedLifecycle<ShutdownPhase> {
 
     async #runPhases(failures: unknown[]): Promise<void> {
         for (const phase of PHASE_ORDER) {
-            // set above the check so the reported phase is the one that never started
+            // set first so the deadline log shows this phase
             this.#runningPhase = phase;
-            // runPhases keeps going after settleWithin stops waiting on it
+            // runPhases continues after settleWithin stops waiting on it
             if (performance.now() >= this.#phasesExpireAt) return;
             try {
                 await this.runPhase(phase);
@@ -84,35 +93,24 @@ export class CoordinatedShutdown extends CoordinatedLifecycle<ShutdownPhase> {
 
     /** @internal */
     public registerSignalHandlers(): void {
-        this.#onSigTerm = () => {
-            this.logger.info(`Received ${paint.amber.bold('SIGTERM')} signal`);
-            void this.run(0);
-        };
-
-        this.#onSigInt = () => {
-            this.logger.info(`Received ${paint.amber.bold('SIGINT')} signal`);
-            void this.run(0);
-        };
-
-        process.on('SIGTERM', this.#onSigTerm);
-        process.on('SIGINT', this.#onSigInt);
+        for (const signal of SHUTDOWN_SIGNALS) {
+            const handler = (): void => {
+                this.logger.info(`Received ${paint.amber.bold(signal)} signal`);
+                void this.run(0);
+            };
+            this.#signalHandlers.set(signal, handler);
+            process.on(signal, handler);
+        }
     }
 
     /** @internal */
     public removeSignalHandlers(): void {
-        if (this.#onSigTerm) {
-            process.off('SIGTERM', this.#onSigTerm);
-            this.#onSigTerm = null;
-        }
-        if (!this.#onSigInt) {
-            return;
-        }
-
-        process.off('SIGINT', this.#onSigInt);
-        this.#onSigInt = null;
+        for (const [signal, handler] of this.#signalHandlers) process.off(signal, handler);
+        this.#signalHandlers.clear();
     }
 
-    /** @internal run() awaits this so boot finishes registering its dispose tasks first */
+    // run() awaits this so boot finishes registering its dispose tasks first
+    /** @internal */
     public gateOnStartup(settled: Promise<void>): void {
         this.#startupGate = settled;
     }
@@ -160,27 +158,25 @@ export class CoordinatedShutdown extends CoordinatedLifecycle<ShutdownPhase> {
             const failures: unknown[] = [];
             await settleWithin(this.#runPhases(failures), Math.max(this.#phasesExpireAt - performance.now(), 0));
 
-            const caughtPhase = this.#runningPhase;
-            if (caughtPhase !== undefined) {
+            const unfinishedPhase = this.#runningPhase;
+            if (unfinishedPhase !== undefined) {
                 this.logger.error(
-                    `Shutdown deadline of ${paint.sky.bold(this.#deadlineMs)}ms elapsed at phase ${paint.iris.bold(this.phaseEnum[caughtPhase])}`
+                    `Shutdown deadline of ${paint.sky.bold(this.#deadlineMs)}ms elapsed at phase ${paint.iris.bold(this.phaseEnum[unfinishedPhase])}`
                 );
             }
 
             if (failures.length > 0) {
                 this.logger.error(`${paint.coral.bold('Coordinated shutdown failed')}`, ...failures);
-            } else if (caughtPhase === undefined) {
+            } else if (unfinishedPhase === undefined) {
                 this.logger.info(`${paint.mint.bold('Coordinated shutdown completed')} successfully`);
             }
         } finally {
             if (exitProcess) {
                 this.logger.debug(`${paint.coral.bold('Exiting')} process with code ${paint.sky.bold(this.#exitCode)}`);
-                setTimeout(() => {
-                    process.exit(this.#exitCode);
-                }, LOG_FLUSH_DELAY_MS);
-            } else {
-                this.logger.debug(`${paint.amber.bold('Skipping')} process exit (dev mode)`);
+                await settleWithin(LoggerChannelRegistry.instance.close(), LOG_FLUSH_TIMEOUT_MS);
+                process.exit(this.#exitCode);
             }
+            this.logger.debug(`${paint.amber.bold('Skipping')} process exit (dev mode)`);
         }
     }
 }

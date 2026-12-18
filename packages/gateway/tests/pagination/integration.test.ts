@@ -1,7 +1,7 @@
 import { InteractionKind } from '@seedcord/core';
 import { pageCursor } from '@seedcord/core/internal';
 import { ComponentType } from 'discord.js';
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi } from 'vite-plus/test';
 
 import { interactionsOf } from '#bot/Bot';
 import { Seedcord } from '#src/Seedcord';
@@ -14,19 +14,20 @@ import type { APIContainerComponent } from 'discord.js';
 interface PrivateDispatcher {
     maps: Record<InteractionKind, Map<string, unknown>>;
     init(): Promise<void>;
-    handleButton(interaction: unknown): Promise<void>;
+    handleInteraction(interaction: unknown): Promise<void>;
 }
 
-// justified: buttonMap and handleButton are private on the dispatcher
+// justified: the route maps and handleInteraction are private on the dispatcher
 function dispatcherOf(instance: Seedcord): PrivateDispatcher {
     return interactionsOf(instance.bot) as unknown as PrivateDispatcher;
 }
 
-// the sender reads the interaction's unacked flags, so this.deferUpdate() sets deferred-update
+// this.deferUpdate() sets deferred-update because the sender reads the interaction's unacked flags
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- inference is fine for the mock
 function fakeButton(customId: string) {
     return {
         customId,
+        componentType: 2,
         isAutocomplete: () => false,
         isButton: () => true,
         isChatInputCommand: () => false,
@@ -52,7 +53,7 @@ function fakeButton(customId: string) {
     };
 }
 
-// the sender serializes each component before the wire call, so the sent body carries raw API data
+// the sent body has raw API data because the sender serializes each component before the wire call
 function pageText(body: { components: unknown[] }): string {
     const json = body.components[0] as APIContainerComponent;
     return json.components.reduce<string>(
@@ -95,7 +96,7 @@ describe('Paginator end-to-end through the real dispatcher', () => {
 
         // a click minted from page 2's wire (pageCursor is deterministic, same prefix + layout) routes through.
         const click = fakeButton(pageCursor('e2e-letters').encode({ page: 2, slot: 0 }));
-        await controller.handleButton(click);
+        await controller.handleInteraction(click);
 
         expect(click.deferUpdate).toHaveBeenCalledOnce();
         // the bare edit rewrites @original (the source message) via editReply in the deferred-update state

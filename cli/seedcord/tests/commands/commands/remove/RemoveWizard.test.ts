@@ -3,7 +3,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { KEY, PromptTerminal } from '@seedcord/cli-prompts/testing';
 import { SeedcordErrorCode, paint } from '@seedcord/errors';
 import { ApplicationCommandType, Routes } from 'discord-api-types/v10';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { askClean } from '#commands/commands/clean/CleanMode';
 import { askPurge } from '#commands/commands/purge/PurgeMode';
@@ -12,6 +12,7 @@ import { RemoveWizard, WIZARD_STEPS } from '#commands/commands/remove/RemoveWiza
 import { levelMark } from '#core/output/levelMark';
 import { StepPrinter } from '#core/output/StepPrinter';
 import { APP_ID, fakeDiscord, removeDeps, slash } from '#tests/commands/commands/fakeBot';
+import { maskStepTimes } from '#tests/maskStepTimes';
 
 import type { WizardQuestions } from '#commands/commands/remove/RemoveWizard';
 import type { APIApplicationCommand } from 'discord-api-types/v10';
@@ -36,8 +37,6 @@ const ROUTES: Record<string, unknown> = {
     [Routes.applicationGuildCommands(APP_ID, 'g3')]: []
 };
 
-// a step's time depends on the machine
-const masked = (screen: string): string => screen.replaceAll(/ +\d[\d.]*m?s\b/gu, (time) => 'T'.padStart(time.length));
 const finished = (row: string): string => `  ${paint.check} ${row}`;
 
 interface WizardRun {
@@ -65,7 +64,7 @@ function wizard(
 }
 
 describe('RemoveWizard with the clean questions', () => {
-    it('leaves only the steps, the preview and the outcome once the picked duplicates are gone', async () => {
+    it('leaves only the steps, the preview and the outcome once the picked duplicates are deleted', async () => {
         using terminal = new PromptTerminal();
         const { deleted, done } = wizard(terminal);
 
@@ -78,11 +77,11 @@ describe('RemoveWizard with the clean questions', () => {
             '/applications/app-1/guilds/g1/commands/11',
             '/applications/app-1/guilds/g2/commands/21'
         ]);
-        expect(masked(await terminal.screen())).toBe(
+        expect(maskStepTimes(await terminal.screen())).toBe(
             [
-                finished('guilds        T  3 guilds'),
-                finished('connect       T'),
-                finished('scan          T  2 duplicates in 2 guilds'),
+                finished('guilds           T  3 guilds'),
+                finished('connect          T'),
+                finished('scan             T  2 duplicates in 2 guilds'),
                 '',
                 '  Alpha  1 duplicate',
                 '      /ban',
@@ -90,14 +89,14 @@ describe('RemoveWizard with the clean questions', () => {
                 '  Beta  1 duplicate',
                 '      /kick',
                 '',
-                finished('delete        T  2 deleted'),
+                finished('delete           T  2 deleted'),
                 '',
                 '  Global commands untouched.'
             ].join('\n')
         );
     });
 
-    it('prints cancelled and deletes nothing when a prompt is cancelled', async () => {
+    it('prints cancelled and keeps every command when a prompt is cancelled', async () => {
         using terminal = new PromptTerminal();
         const { deleted, done } = wizard(terminal);
 
@@ -108,7 +107,7 @@ describe('RemoveWizard with the clean questions', () => {
         expect(await terminal.screen()).toBe('  cancelled');
     });
 
-    it('deletes nothing and says so when the delete is declined', async () => {
+    it('keeps every command and says so when the delete is declined', async () => {
         using terminal = new PromptTerminal();
         const { deleted, done } = wizard(terminal);
 
@@ -116,7 +115,7 @@ describe('RemoveWizard with the clean questions', () => {
         await done;
 
         expect(deleted).toEqual([]);
-        const screen = masked(await terminal.screen());
+        const screen = maskStepTimes(await terminal.screen());
         expect(screen).not.toContain('delete  ');
         expect(screen.trimEnd().split('\n').at(-1)).toBe('  Nothing deleted.');
     });
@@ -129,7 +128,7 @@ describe('RemoveWizard with the clean questions', () => {
         await done;
 
         expect(deleted).toEqual(['/applications/app-1/guilds/g1/commands/11']);
-        expect(masked(await terminal.screen())).toContain('guilds        T  1 guild, using Alpha');
+        expect(maskStepTimes(await terminal.screen())).toContain('guilds           T  1 guild, using Alpha');
     });
 
     it.each([
@@ -146,14 +145,14 @@ describe('RemoveWizard with the clean questions', () => {
         expect(await terminal.screen()).toContain(line);
     });
 
-    it('warns about a command it could not delete, then throws CliCommandsNotDeleted', async () => {
+    it('warns about a command it could not delete, then throws CliSomeFailed', async () => {
         using terminal = new PromptTerminal();
         const { done } = wizard(terminal, {
             '/applications/app-1/guilds/g1/commands/11': new Error('Unknown Command')
         });
 
         await terminal.press(KEY.enter, KEY.tab, KEY.down, KEY.tab, KEY.enter, 'y', KEY.enter);
-        await expect(done).rejects.toMatchObject({ code: SeedcordErrorCode.CliCommandsNotDeleted });
+        await expect(done).rejects.toMatchObject({ code: SeedcordErrorCode.CliSomeFailed });
 
         const screen = await terminal.screen();
         const warning = stripVTControlCharacters(levelMark('warn'));
@@ -171,8 +170,8 @@ describe('RemoveWizard with the purge questions', () => {
 
         expect(cleared.map(({ route }) => route)).toEqual(['/applications/app-1/guilds/g1/commands']);
         expect(deleted).toEqual([]);
-        const screen = masked(await terminal.screen()).replaceAll(' ', ' ');
-        expect(screen).toContain('scan          T  3 commands in 1 guild');
+        const screen = maskStepTimes(await terminal.screen()).replaceAll(' ', ' ');
+        expect(screen).toContain('scan             T  3 commands in 1 guild');
         expect(screen).toContain('  Alpha  3 commands\n      /ban /setup Report (message)');
     });
 
@@ -184,8 +183,8 @@ describe('RemoveWizard with the purge questions', () => {
         await done;
 
         expect(cleared.map(({ route }) => route)).toEqual(['/applications/app-1/commands']);
-        const screen = masked(await terminal.screen());
-        expect(screen).toContain('scan          T  2 commands globally');
+        const screen = maskStepTimes(await terminal.screen());
+        expect(screen).toContain('scan             T  2 commands globally');
         expect(screen).not.toContain('Global commands untouched.');
     });
 

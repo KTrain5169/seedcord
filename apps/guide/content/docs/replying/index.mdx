@@ -1,9 +1,9 @@
 ---
 title: Replying
-description: Answer an interaction from its handler with reply(), defer(), edit(), and followUp(), and build each reply from components.
+description: Answer a slash command, button, or other interaction with reply(), defer(), edit(), and followUp(), and build each reply from components.
 ---
 
-Discord gives your bot three seconds to answer an interaction. seedcord puts the methods for answering on the handler. [`this.reply()`](ref:gateway/RepliableHandler.reply) sends the first response. [`this.defer()`](ref:gateway/RepliableHandler.defer) shows a thinking placeholder while you work, then [`this.edit()`](ref:gateway/RepliableHandler.edit) fills it in. [`this.followUp()`](ref:gateway/RepliableHandler.followUp) sends another message after either one.
+Discord gives your bot three seconds to answer an interaction. seedcord puts the methods for answering on the handler. [`this.reply()`](ref:gateway/SlashHandler.reply) sends the first response. [`this.defer()`](ref:gateway/SlashHandler.defer) shows a thinking placeholder while you work, then [`this.edit()`](ref:gateway/SlashHandler.edit) fills it in. [`this.followUp()`](ref:gateway/SlashHandler.followUp) sends another message after either one.
 
 ```ts twoslash title="src/handlers/Ban.ts"
 import { SlashHandler, SlashRoute } from '@seedcord/gateway';
@@ -18,28 +18,48 @@ export class Ban extends SlashHandler<'ban'> {
 }
 ```
 
-Passing a string is the short form. seedcord wraps it in one text component.
+Passing a string is the short form, and seedcord wraps it in a single text component for you.
 
 ## Why answer through the handler?
 
-On gateway, `this.event` is the discord.js interaction, so `this.event.reply()` sends a message too. On http it is Discord's raw payload, and you answer it through [`this.api`](ref:http/RepliableHandler.api). The handler's own methods take the same names on both transports, and each one records what it sent.
+On gateway, `this.event` is the discord.js interaction, so `this.event.reply()` sends a message too. On http it's Discord's raw payload, and you have to answer it through [`this.api`](ref:http/SlashHandler.api). The handler's own methods take the same names on both transports, and each one records what it sent.
 
-That record is the interaction's ack state. `this.reply()` in the handler above moves it to replied, and every method checks it before calling Discord. A second `reply()` throws at that line.
+That record is the interaction's _ack state_ (short for acknowledgement). `this.reply()` in the `Ban` sample moves it to replied, and every method checks it before calling Discord. So a second `reply()` throws right at that line:
 
 ```txt output
 reply() was called when this interaction was already replied to.
 Use followUp() for a new message or edit() to rewrite the reply. (route slash:ban)
 ```
 
-discord.js checks too, and its error reads "The reply to this interaction has already been sent or deferred." seedcord's says which method works from there and which route threw. Its `cause` carries a stack pointing at the line that answered first. On http, `this.api` doesn't check at all, so a second callback comes back from Discord as an API error. [When a reply throws](/replying/ack-states) covers every case.
+discord.js also rejects a second answer, but its error doesn't say what to do next. On the other hand, seedcord's error says [which method works from there](/replying/ack-states) and which route threw, and its `cause` points at the line that answered first.
 
-The state matters most when your handler refuses. You refuse by throwing a [`Notice`](ref:core/Notice). seedcord then sends its card through the same handler with [`send()`](ref:gateway/RepliableHandler.send), which reads the state to pick a method. If nothing went out yet, the card is the reply. After `defer()` it fills the thinking placeholder, and after a reply it arrives as a follow-up. You write the same `throw` from any of those points.
+The state matters most when your handler refuses. To refuse, throw a [`Notice`](ref:core/Notice). seedcord sends the refusal with [`send()`](ref:gateway/SlashHandler.send), and `send()` picks the method from the state.
 
-That holds while every answer goes through the handler. `this.event.reply()` reaches Discord and leaves the state at `unacked`. A callback on `this.api.interactions` does the same on http. seedcord then sends a `Notice` thrown after it as a first reply, which Discord rejects because the interaction was already acknowledged. seedcord drops that rejection with a debug line. The person who ran the command sees your message and never sees the refusal.
+{/* prettier-ignore-start */}
+
+| when you throw | the refusal |
+| --- | --- |
+| before answering | is the reply |
+| after `defer()` | fills the thinking placeholder |
+| after a reply | arrives as a follow-up |
+
+{/* prettier-ignore-end */}
+
+You write the same `throw` from any of those points.
+
+<Callout type="warning">
+
+That only works while you send _every_ answer through the handler. If you answer with `this.event.reply()` or `this.api`, a `Notice` you throw afterwards [never reaches the user](/replying/raw-acks#a-raw-ack-doesnt-update-the-state).
+
+</Callout>
+
+## Replying with an error
+
+To tell the user they can't do something, like when they don't have a profile or the item doesn't exist, just [throw a `Notice`](/replying/throwing). seedcord sends it as the reply, and your handler stops at the `throw`.
 
 ## A reply is a list of components
 
-A string gives you one block of text. A heading, a card, or a row of buttons goes in `components`, one entry per top-level component.
+seedcord sends every reply with Discord's [Components V2](https://docs.discord.com/developers/components/overview) flag, which rules out `content`, `embeds`, and polls. A string gives you one block of text. For anything more, like a container or a row of buttons, use `components`, one entry per top-level component.
 
 ```ts twoslash hovers title="src/handlers/Ban.ts"
 import {
@@ -70,21 +90,19 @@ export class Ban extends SlashHandler<'ban'> {
 }
 ```
 
-[`BuilderComponent`](ref:core/BuilderComponent) wraps a discord.js builder, and `.component` gives you the builder to put in `components`. A card that only `Ban` sends can stay in its file. Move `BanCard` to a file of its own once a second handler sends one, so rewording it takes one edit.
+[`BuilderComponent`](ref:core/BuilderComponent) wraps a discord.js builder, and `.component` gives you the builder to put in `components`. A component that only `Ban` sends can share its file. You should move `BanCard` to a file of its own once a second handler sends one, so rewording it only takes one edit.
 
-`files` uploads bytes alongside the components, covered in [Files and attachments](/replying/files). The whole shape is [`ReplyResponse`](ref:types/ReplyResponse). Put it on a helper's return type when the helper builds a reply, so a wrong field fails inside the helper.
+You can also upload [files](/replying/files) alongside the components with `files`. Components and files together make up a [`ReplyResponse`](ref:types/ReplyResponse) (the type of the whole reply). If a helper builds a reply, give it that return type so a wrong field fails inside the helper itself.
 
 <Callout type="warning">
 
-seedcord sets Discord's ComponentsV2 flag on every reply it sends. Discord forbids `content`, `embeds`, and `poll` on a message carrying that flag. `reply`, `edit`, `followUp`, `update`, and `send` all build their message out of components.
-
-To send an embed or a poll, use discord.js's own methods on `this.event`. That skips the handler's ack state, so a later `this.edit()` throws and a thrown `Notice` never shows. Read [Raw acks](/replying/raw-acks) before you do.
+To send an embed or a poll, you'd have to use discord.js's own methods on `this.event`. That skips the handler's ack state, so a later `this.edit()` would throw and a thrown `Notice` would never show. Make sure you've read up on [raw acks](/replying/raw-acks) before you do.
 
 </Callout>
 
 ### Mentions inside your components
 
-seedcord sends `allowedMentions` only when you set one. Discord's default for an interaction reply is `{ parse: ['users'] }`, so a `<@id>` in your text pings that person. A role or `@everyone` mention stays plain text.
+[Discord's default](https://docs.discord.com/developers/resources/message#allowed-mentions-object-default-settings-for-allowed-mentions) for an interaction reply is `{ parse: ['users'] }`, so a `<@id>` in your text pings that person. A role or `@everyone` mention is plain text. You can set `allowedMentions` on a reply, or [once for every reply](#set-allowed-mentions-by-default), to change that.
 
 ```ts twoslash
 import {
@@ -114,7 +132,7 @@ export class Ban extends SlashHandler<'ban'> {
 }
 ```
 
-`reason` there is text someone typed into your command, so it can hold anyone's `<@id>`. The empty `parse` blocks every mention in it, so your bot doesn't ping anyone. Set one on any reply that repeats what a person typed.
+`reason` is text that someone typed into your command, so it can hold anyone's `<@id>`. The empty `parse` blocks every mention in it, and your bot doesn't ping anyone. You should set one on any reply that repeats what a person typed.
 
 {/* prettier-ignore-start */}
 
@@ -126,9 +144,51 @@ export class Ban extends SlashHandler<'ban'> {
 
 {/* prettier-ignore-end */}
 
+### Set allowed mentions by default
+
+If your bot should never ping anyone, you'd have to write `allowedMentions: { parse: [] }` on every reply, which gets old fast. On gateway, you can just set it once in `bot.clientOptions`, and it applies to every reply that doesn't set its own.
+
+```ts twoslash title="src/bot.ts"
+import { Seedcord } from '@seedcord/gateway';
+import { GatewayIntentBits } from 'discord.js';
+
+export const seedcord = new Seedcord({
+    bot: {
+        clientOptions: {
+            intents: [GatewayIntentBits.Guilds],
+            allowedMentions: { parse: [] }
+        },
+        interactions: { path: './handlers' }
+    }
+});
+```
+
+discord.js sends it with every message that doesn't set its own, including your replies, error cards, notices, and a `channel.send()` in an event handler.
+
+A reply's own `allowedMentions` replaces the default, so list every kind of mention that reply should ping.
+
+<Callout type="transport">
+
+An http bot doesn't run a discord.js client, so set `allowedMentions` on `bot` itself.
+
+```ts twoslash title="src/bot.ts"
+import { Seedcord } from '@seedcord/http';
+
+export default new Seedcord({
+    bot: {
+        interactions: { path: './handlers' },
+        allowedMentions: { parse: [] }
+    }
+});
+```
+
+seedcord sends it with every reply, follow-up, edit, error card, and notice. A message you post yourself through `this.api` doesn't get it, so pass `allowed_mentions` on that call.
+
+</Callout>
+
 ## Only the person who ran the command sees it
 
-Ephemeral is on by default. Pass `ephemeral: false` to show the reply to the whole channel. `silent: true` skips push and desktop notifications.
+By default, only the person who ran the command sees your reply (it's ephemeral), unless [your config turns that off](#make-replies-public-by-default). Pass `ephemeral: false` to show the reply to the whole channel. You can also pass `silent: true` to skip push and desktop notifications.
 
 ```ts twoslash
 import { SlashHandler, SlashRoute } from '@seedcord/gateway';
@@ -146,11 +206,31 @@ class Ban extends SlashHandler<'ban'> {
 }
 ```
 
-`followUp()` takes `ephemeral` and `silent` the same way. `edit()` doesn't take options, since it rewrites a message that already has its flags.
+`followUp()` takes `ephemeral` and `silent` the same way. `edit()` doesn't take options because it rewrites a message that already has its flags.
+
+### Make replies public by default
+
+If most of your replies should go to the whole channel, set `ephemeral: false` under `bot.interactions` in your config. Then you don't need to pass `ephemeral` on each reply.
+
+```ts twoslash title="src/bot.ts"
+import { Seedcord } from '@seedcord/gateway';
+import { GatewayIntentBits } from 'discord.js';
+
+export const seedcord = new Seedcord({
+    bot: {
+        clientOptions: { intents: [GatewayIntentBits.Guilds] },
+        interactions: { path: './handlers', ephemeral: false }
+    }
+});
+```
+
+Every reply without its own `ephemeral` uses that default, including `defer()`, a paginator, and a confirm prompt. After a `defer()`, [its visibility is the default](/replying/more-messages#set-ephemeral-when-you-defer) for the rest of the interaction. Pass `ephemeral: true` when only the person who ran the command should see a reply.
+
+seedcord sends error cards and [notices](/replying/throwing) as ephemeral whatever you set here, unless a `Notice` sets `ephemeral = false` itself.
 
 ## The message you get back
 
-`reply()` resolves to the message it created. Keep that message and you can rewrite or delete it later, which [Follow-ups and edits](/replying/more-messages) shows.
+`reply()` resolves to the message it created. If you keep that message, you can [rewrite or delete it later](/replying/more-messages).
 
 ```ts twoslash
 import { SlashHandler, SlashRoute } from '@seedcord/gateway';
@@ -169,6 +249,29 @@ class Ban extends SlashHandler<'ban'> {
 <Callout type="transport">
     On gateway you get a discord.js `Message`. On http you get an
     `APIMessage`, which is Discord's raw payload. `followUp()`,
-    `edit()`, and [`update()`](ref:gateway/ComponentHandler.update)
-    all return the same type.
+    `edit()`, and [`update()`](ref:gateway/ButtonHandler.update) all
+    return the same type.
+</Callout>
+
+## Who sent the interaction
+
+On http, `this.event.user` is undefined in a server because Discord sends `member.user` there. You should use [`this.user`](ref:http/SlashHandler.user) instead because it reads whichever one Discord sent, on every interaction handler and middleware.
+
+```ts twoslash
+import { SlashHandler, SlashRoute } from '@seedcord/gateway';
+
+@SlashRoute('ban')
+class Ban extends SlashHandler<'ban'> {
+    public async execute(): Promise<void> {
+        // ---cut---
+        await this.reply(`Banned by ${this.user.id}.`);
+        // ---cut-after---
+    }
+}
+```
+
+<Callout type="transport">
+
+`this.user` is a discord.js `User` on gateway and an `APIUser` on http. Separately, the server id comes from the event as `this.event.guildId` on gateway and `this.event.guild_id` on http.
+
 </Callout>

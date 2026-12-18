@@ -9,10 +9,11 @@ import {
     type Excerpt,
     type HeritageType
 } from '@microsoft/api-extractor-model';
+import { DocKind } from '@seedcord/docs-search';
 
 import { referenceFromCanonical } from '#model/canonical-ref';
 import { excerptToInlineType } from '#model/excerpt-renderer';
-import { DocKind, frozenKindLabel } from '#model/kinds';
+import { frozenKindLabel } from '#model/kinds';
 import { memberModifiers } from '#model/modifiers';
 import { buildComment, type LinkResolver } from '#model/tsdoc-comment';
 import { formatRenderedSignature } from '#transformers/signature-renderer';
@@ -37,11 +38,14 @@ import type {
 // the entity page lays out sections in this first-seen kind order
 export function synthGroups(children: DocNode[]): DocGroup[] {
     const byKind = Map.groupBy(children, (child) => child.kind);
-    return [...byKind.entries()].map(([kind, nodes]) => ({
-        title: frozenKindLabel(kind),
-        kind,
-        childKeys: nodes.map((node) => node.key)
-    }));
+    return byKind
+        .entries()
+        .map(([kind, nodes]) => ({
+            title: frozenKindLabel(kind),
+            kind,
+            childKeys: nodes.map((node) => node.key)
+        }))
+        .toArray();
 }
 
 // api extractor declares these on concrete item subtypes only. reading them off an ApiItem takes a
@@ -189,7 +193,7 @@ export function inheritedFromRef(item: ApiItem, owningContainer: ApiItem | undef
     return referenceFromCanonical(parent.canonicalReference, parent.displayName);
 }
 
-// own row first. api extractor leaves an `@internal` override out and reports the member as inherited.
+// own row first. api extractor doesn't list an `@internal` override and reports the member as inherited.
 export function sourcesIn(table: PackageSourceIndex, ownRow: string, baseRow: string | undefined): DocSource[] {
     const entries = table[ownRow] ?? (baseRow === undefined ? undefined : table[baseRow]);
     return (entries ?? []).map((entry) => ({
@@ -200,7 +204,7 @@ export function sourcesIn(table: PackageSourceIndex, ownRow: string, baseRow: st
     }));
 }
 
-// a base class from another package has no row in this package's source table
+// a base class from another package doesn't have a row in this package's source table
 export function baseRowName(
     memberName: string,
     inheritedFrom: DocReference | null,
@@ -268,8 +272,8 @@ export function accessorRole(item: ApiItem): 'getter' | 'setter' | null {
     return null;
 }
 
-// AE folds a get+set pair into one `get` property and never emits the setter, so a non-readonly
-// accessor is the only sign a setter exists (a get-only accessor reports isReadonly=true).
+// a non-readonly accessor is the only sign a setter exists because AE folds a get+set pair into one
+// `get` property and never emits the setter (a get-only accessor reports isReadonly=true).
 export function accessorHasSetter(item: ApiItem): boolean {
     return accessorRole(item) === 'getter' && (item as AeShapes).isReadonly === false;
 }
@@ -319,7 +323,7 @@ export function buildAccessorSignature(
         implementationOf: null
     };
     if (owner.sourceUrl) signature.sourceUrl = owner.sourceUrl;
-    // applyAccessor nulls node.comment, so @throws only reaches the page on the signature
+    // @throws only reaches the page on the signature because applyAccessor nulls node.comment
     const throwsTags = comment?.blockTags.filter((tag) => tag.tag === '@throws');
     if (throwsTags && throwsTags.length > 0) signature.throws = throwsTags;
     return signature;

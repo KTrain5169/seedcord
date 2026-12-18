@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Notice } from '@seedcord/core';
 import { ComponentType } from 'discord-api-types/v10';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { HandledException } from '#subscribers/default/HandledException';
 
@@ -16,7 +16,7 @@ class TestFault extends Notice {
     constructor(message = 'boom', cause?: unknown) {
         super(message, cause === undefined ? undefined : { cause });
     }
-    render(): ReplyResponse {
+    override render(): ReplyResponse {
         return { components: [] };
     }
 }
@@ -48,7 +48,7 @@ const core = {} as unknown as CoreBase;
 
 function handledReport(denial: Notice, source: FaultSource, suppressed = 0): WebhookReport {
     const data = { denial, uuid: randomUUID(), dispatchId: 'd-1', origin: 'slash:probe', source };
-    return new HandledException(data, core).report(suppressed);
+    return new HandledException(data, core, 'handledException').report(suppressed);
 }
 
 function reportText(denial: Notice, source: FaultSource): string {
@@ -56,7 +56,7 @@ function reportText(denial: Notice, source: FaultSource): string {
     return JSON.stringify(report.components.map((component) => component.toJSON()));
 }
 
-// the raw text-display strings, so an assertion sees the real webhook content before JSON escaping
+// the raw text-display strings, to let an assertion read the real webhook content before JSON escaping
 function rawText(denial: Notice, source: FaultSource, suppressed = 0): string {
     const report = handledReport(denial, source, suppressed);
     // justified: report() emits a single container component, its json shape is APIContainerComponent
@@ -120,7 +120,7 @@ describe('HandledException.report', () => {
         expect(rawText(new TestFault(), interactionSource, 7)).toContain('7 more');
     });
 
-    it('prints no count when nothing was suppressed', () => {
+    it("doesn't print a count when nothing was suppressed", () => {
         expect(rawText(new TestFault(), interactionSource)).not.toContain('more');
     });
 });

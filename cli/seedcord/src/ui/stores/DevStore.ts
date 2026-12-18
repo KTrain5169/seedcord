@@ -1,5 +1,6 @@
 import { assertNever } from '@seedcord/utils';
 
+import { statusFor } from './changeNeeds';
 import { ChangeStore } from './ChangeStore';
 import { isSessionLive } from './devPhase';
 
@@ -7,6 +8,7 @@ import type { DevEvent } from '#commands/dev/runtime/events';
 import type { TunnelStatus } from '#commands/dev/tunnel/TunnelCoordinator';
 import type { ResolvedTarget } from '#core/config/schema';
 import type { Confirmable } from '#ui/confirms';
+import type { ChangeNeeds } from './changeNeeds';
 import type { DevPhase } from './devPhase';
 
 export interface DevTransport {
@@ -22,11 +24,11 @@ export interface DevState {
     readonly error: Error | null;
     readonly isBusy: boolean;
     readonly transport: DevTransport | null;
-    readonly restartRequired: boolean;
+    readonly changeNeeds: ChangeNeeds | null;
     readonly commandUpdatePrompt: string[] | null;
-    readonly port: number | null;
+    readonly port: number | false | null;
     readonly tunnel: TunnelStatus | null;
-    readonly armed: Confirmable | null;
+    readonly pendingConfirm: Confirmable | null;
     readonly idleAnimation: boolean;
     readonly liveSinceMs: number | null;
 }
@@ -37,11 +39,11 @@ const INITIAL: DevState = {
     error: null,
     isBusy: true,
     transport: null,
-    restartRequired: false,
+    changeNeeds: null,
     commandUpdatePrompt: null,
     port: null,
     tunnel: null,
-    armed: null,
+    pendingConfirm: null,
     idleAnimation: true,
     liveSinceMs: null
 };
@@ -78,8 +80,8 @@ export class DevStore extends ChangeStore {
         this.patch({ tunnel });
     }
 
-    public setArmed(armed: Confirmable | null): void {
-        this.patch({ armed });
+    public setPendingConfirm(pendingConfirm: Confirmable | null): void {
+        this.patch({ pendingConfirm });
     }
 
     public setIdleAnimation(idleAnimation: boolean): void {
@@ -90,12 +92,21 @@ export class DevStore extends ChangeStore {
         this.patch({ commandUpdatePrompt: null });
     }
 
+    private get quitPending(): boolean {
+        return this.state.changeNeeds === 'quit';
+    }
+
+    // the next session keeps a pending quit because its runner doesn't import preload again
+    private changeNeedsForNextSession(): DevState['changeNeeds'] {
+        return this.quitPending ? 'quit' : null;
+    }
+
     // keeps the r/d press to a single render before the runner swaps sessions
     public beginRestart(): void {
         this.patch({
             phase: 'starting',
             isBusy: true,
-            restartRequired: false,
+            changeNeeds: this.changeNeedsForNextSession(),
             error: null,
             status: 'Restarting…',
             port: null
@@ -106,7 +117,7 @@ export class DevStore extends ChangeStore {
         this.patch({
             phase: 'disconnected',
             isBusy: true,
-            restartRequired: false,
+            changeNeeds: this.changeNeedsForNextSession(),
             error: null,
             status: 'Disconnecting…',
             port: null
@@ -119,20 +130,16 @@ export class DevStore extends ChangeStore {
 
     public apply(event: DevEvent): void {
         switch (event.type) {
-            case 'restart-required': {
-                this.patch({
-                    phase: 'restart-required',
-                    status: 'Restart required. Press r to restart.',
-                    restartRequired: true
-                });
+            case 'change-needs': {
+                this.needs(event.needs);
                 break;
             }
             case 'command-update-prompt': {
                 this.patch({ commandUpdatePrompt: event.files });
                 break;
             }
-            case 'server-listening': {
-                this.patch({ port: event.port });
+            case 'discord-endpoints': {
+                this.patch({ port: event.endpoints.port });
                 break;
             }
             case 'progress': {
@@ -145,11 +152,17 @@ export class DevStore extends ChangeStore {
         }
     }
 
+    private needs(changeNeeds: ChangeNeeds): void {
+        // keeps the quit card because a restart can't apply the preload change behind it
+        if (changeNeeds === 'restart' && this.quitPending) return;
+        this.patch({ changeNeeds, status: statusFor(changeNeeds) });
+    }
+
     private patch(next: Partial<DevState>): void {
         const merged = { ...this.state, ...next };
         const liveSinceMs = isSessionLive(merged.phase) ? (this.state.liveSinceMs ?? Date.now()) : null;
-        const armed = merged.phase === this.state.phase ? merged.armed : null;
-        this.state = { ...merged, liveSinceMs, armed };
+        const pendingConfirm = merged.phase === this.state.phase ? merged.pendingConfirm : null;
+        this.state = { ...merged, liveSinceMs, pendingConfirm };
         this.emit('change');
     }
 }

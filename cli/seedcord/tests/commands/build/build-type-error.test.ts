@@ -3,7 +3,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { SeedcordErrorCode } from '@seedcord/errors';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { BuildRunner } from '#commands/build/BuildRunner';
 import { quietSteps } from '#core/output/quietSteps';
@@ -20,5 +20,5 @@ describe('seedcord build on a bot with a type error', () => {
         await expect(build).rejects.toMatchObject({ code: SeedcordErrorCode.CliBuildFailed });
         await expect(build).rejects.toThrow(/Broken\.ts/);
         expect(existsSync(join(TYPE_ERROR_BOT, 'dist'))).toBe(false);
-    }, 120_000);
+    });
 });

@@ -8,7 +8,7 @@ export interface ReleasePackage {
     name: string;
     version: string;
     oldVersion?: string;
-    // a package with a bin and no exports, like create-seedcord, runs without being installed
+    // a package that only ships a bin, like create-seedcord, runs without being installed
     commandOnly?: true;
     directory: string;
     changelog: string;
@@ -22,7 +22,7 @@ interface NotesConfig {
     entries: ReleaseEntries;
 }
 
-const KINDS = ['💥', '✨', '🐛', '🔧'] as const;
+const KINDS = ['🎉', '💥', '✨', '🐛', '🔧'] as const;
 type Kind = (typeof KINDS)[number];
 
 interface Change {
@@ -31,8 +31,8 @@ interface Change {
     packages: readonly string[];
 }
 
-const KIND_OF_BUCKET: Record<Bucket, Kind> = { breaking: '💥', minor: '✨', patch: '🔧' };
-const LABEL: Record<Kind, string> = { '💥': 'Breaking', '✨': 'Minor', '🐛': 'Fixed', '🔧': 'Changed' };
+const KIND_OF_BUCKET: Record<Bucket, Kind> = { breaking: '💥', stable: '🎉', minor: '✨', patch: '🔧' };
+const LABEL: Record<Kind, string> = { '💥': 'Breaking', '🎉': 'Stable', '✨': 'Minor', '🐛': 'Fixed', '🔧': 'Changed' };
 const SHARED = '👥';
 
 const SCOPE = '@seedcord/';
@@ -125,41 +125,39 @@ export class ReleaseNotes {
     }
 
     private folderSections(): string[] {
-        return [...Map.groupBy(this.packages, (pkg) => pkg.folder)].map(([folder, packages]) => {
-            const blocks = packages.map((pkg) => this.packageBlock(pkg)).filter((block) => block !== '');
+        return Map.groupBy(this.packages, (pkg) => pkg.folder)
+            .entries()
+            .map(([folder, packages]) => {
+                const blocks = packages.map((pkg) => this.packageBlock(pkg)).filter((block) => block !== '');
 
-            return blocks.length === 0 ? '' : [`## ${FOLDER_HEADING[folder]}`, ...blocks].join('\n\n');
-        });
+                return blocks.length === 0 ? '' : [`## ${FOLDER_HEADING[folder]}`, ...blocks].join('\n\n');
+            })
+            .toArray();
     }
 
     private packageBlock(pkg: ReleasePackage): string {
         const own = this.ownChanges(pkg);
         if (own.length === 0) return '';
 
-        const groups = KINDS.flatMap((kind) => {
-            const ofKind = own.filter((change) => change.kind === kind);
-            if (ofKind.length === 0) return [];
-
-            return [`**${kind} ${LABEL[kind]}**`, ofKind.map((change) => `- ${change.text}`).join('\n')];
-        });
-
-        return [`### \`${pkg.name}\``, `<sub>${versionsOf(pkg)}</sub>`, ...groups].join('\n\n');
+        return [
+            `### \`${pkg.name}\``,
+            `<sub>${versionsOf(pkg)}</sub>`,
+            ...groupedByKind(own, (change) => `- ${change.text}`)
+        ].join('\n\n');
     }
 
     private sharedSection(): string {
         const shared = this.sharedChanges();
         if (shared.length === 0) return '';
 
-        const blocks = shared.map((change) => {
-            const names = change.packages.map((name) => `\`${shortName(name)}\``).toSorted();
+        return [
+            `## ${SHARED} Shared changes`,
+            ...groupedByKind(shared, (change) => {
+                const names = change.packages.map((name) => `\`${shortName(name)}\``).toSorted();
 
-            // prettier indents a later paragraph 4 spaces under its list item
-            const paragraphs = lineOf(change).replaceAll('\n    ', '\n');
-
-            return `#### ${paragraphs}\n\n${names.join(' ')}`;
-        });
-
-        return [`## ${SHARED} Shared changes`, ...blocks].join('\n\n');
+                return `- ${change.text}\n\n    ${names.join(' ')}`;
+            })
+        ].join('\n\n');
     }
 
     private footer(): string {
@@ -199,8 +197,13 @@ function fence(command: string): string {
     return `\`\`\`sh\n${command}\n\`\`\``;
 }
 
-function lineOf(change: Change): string {
-    return `${change.kind} ${change.text}`;
+function groupedByKind(changes: readonly Change[], bullet: (change: Change) => string): string[] {
+    return KINDS.flatMap((kind) => {
+        const ofKind = changes.filter((change) => change.kind === kind);
+        if (ofKind.length === 0) return [];
+
+        return [`**${kind} ${LABEL[kind]}**`, ofKind.map(bullet).join('\n')];
+    });
 }
 
 function byFolderThenName(a: FiledPackage, b: FiledPackage): number {

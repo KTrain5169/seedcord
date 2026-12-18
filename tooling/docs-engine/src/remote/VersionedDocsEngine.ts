@@ -1,3 +1,5 @@
+import { DocSearch } from '@seedcord/docs-search';
+
 import { PackageVersionNotFoundError } from '#remote/errors';
 import { IndexLoader } from '#remote/IndexLoader';
 import { deserializeProject } from '#remote/project-file';
@@ -5,14 +7,14 @@ import { ProjectLoader } from '#remote/ProjectLoader';
 import { AnchorStrategy } from '#routing/AnchorStrategy';
 import { ReferenceResolver } from '#routing/ReferenceResolver';
 import { orderedPackageCandidates } from '#routing/resolve-helpers';
-import { DocSearch } from '#services/Search';
 
 import type { IndexJson, PackageIndexEntry } from '#remote/index-json';
 import type { Fetcher } from '#remote/IndexLoader';
 import type { CrossPackageEntity, NodeLookup, PackageRegistry } from '#routing/lookup';
 import type { GlobalId } from '#src/ids';
 import type { DirectorySnapshot, PackageDirectory } from '#src/PackageDirectory';
-import type { DocNode, DocPackageModel, DocSearchEntry } from '#src/types';
+import type { DocNode, DocPackageModel } from '#src/types';
+import type { DocSearchEntry } from '@seedcord/docs-search';
 
 const defaultFetcher: Fetcher = (url) => globalThis.fetch(url);
 
@@ -147,7 +149,7 @@ export class VersionedDocsEngine implements NodeLookup, PackageRegistry {
         return null;
     }
 
-    // deferred so several setVersion calls cost one rebuild, and a slug-only render builds nothing
+    // deferred so several setVersion calls cost one rebuild, and a slug-only render skips the build
     private ensureBuilt(): void {
         if (!this.dirty) return;
         this.rebuild();
@@ -161,7 +163,12 @@ export class VersionedDocsEngine implements NodeLookup, PackageRegistry {
                 this.byKey.set(node.key, node);
             }
         }
-        this.docSearch = new DocSearch([...this.models.values()].flatMap((model) => model.indexes.search));
+        this.docSearch = new DocSearch(
+            this.models
+                .values()
+                .flatMap((model) => model.indexes.search)
+                .toArray()
+        );
     }
 }
 
@@ -173,7 +180,7 @@ function entityFromEntry(entry: PackageIndexEntry, slug: string, activeVersion?:
     const tone = entry.entities?.[entitySlug];
     if (!tone) return null;
 
-    // stay on the version the reader is viewing
+    // link to the version the reader is viewing
     const version = activeVersion ?? entry.stable?.latest ?? entry.prerelease?.latest;
     if (!version) return null;
 

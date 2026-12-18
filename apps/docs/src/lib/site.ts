@@ -1,8 +1,6 @@
-import { DOCS_URL, SiteAddress } from '@seedcord/ui';
+import { PRODUCTION_SITES } from '@seedcord/brand';
 
-const SITE = new SiteAddress(process.env.NEXT_PUBLIC_SITE_URL ?? DOCS_URL);
-
-export const SITE_URL = SITE.url;
+export const SITE_URL = PRODUCTION_SITES.docs.url;
 export const SITE_NAME = 'seedcord';
 export const OG_SITE_NAME = 'seedcord documentation'; // reads clearer than plain 'seedcord' on docs link embeds
 export const SITE_DESCRIPTION =
@@ -10,7 +8,7 @@ export const SITE_DESCRIPTION =
 
 // docs urls never end in a slash, the root included
 export function canonicalUrl(path: string): string {
-    return SITE.at(path.replace(/\/+$/, ''));
+    return PRODUCTION_SITES.docs.at(path.replace(/\/+$/, ''));
 }
 
 export const OG_IMAGE_W = 1200;

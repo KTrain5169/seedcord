@@ -1,11 +1,11 @@
-import { BRAND } from '@seedcord/ui/palette';
-import { AgentLinks, cn, HOME_URL, MotionProvider, seedcordJsonLd } from '@seedcord/ui';
+import { BRAND_COLORS } from '@seedcord/brand';
+import { AgentLinks, cn, HOME_URL, MotionProvider, ScrollToTopButton, seedcordJsonLd, SkipLink } from '@seedcord/ui';
 import { JetBrains_Mono, Space_Grotesk } from 'next/font/google';
 
 import './globals.css';
 
 import { ConsoleGreeting } from '#components/ConsoleGreeting';
-import { DEFAULT_OG_IMAGE, SITE_DESCRIPTION, SITE_NAME, SITE_URL } from '#lib/site';
+import { DEFAULT_OG_IMAGE, SITE_DESCRIPTION, SITE_KIND, SITE_NAME, SITE_URL } from '#lib/site';
 
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
@@ -13,7 +13,7 @@ import type { ReactNode } from 'react';
 const display = Space_Grotesk({ variable: '--font-display', subsets: ['latin'], display: 'swap' });
 const monoCode = JetBrains_Mono({ variable: '--font-mono', subsets: ['latin'], display: 'swap' });
 
-const TITLE = 'seedcord, a TypeScript framework for Discord bots, typed end to end';
+const TITLE = `${SITE_NAME} · ${SITE_KIND}`;
 
 export const metadata: Metadata = {
     metadataBase: new URL(SITE_URL),
@@ -40,8 +40,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
     themeColor: [
-        { media: '(prefers-color-scheme: light)', color: BRAND.seedDark },
-        { media: '(prefers-color-scheme: dark)', color: BRAND.pith }
+        { media: '(prefers-color-scheme: light)', color: BRAND_COLORS.seedDark },
+        { media: '(prefers-color-scheme: dark)', color: BRAND_COLORS.pith }
     ]
 };
 
@@ -61,16 +61,10 @@ function RootLayout({ children }: RootLayoutProps): ReactNode {
             >
                 <AgentLinks site="home" />
                 <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
-                <a
-                    href="#main-content"
-                    className={cn(
-                        'sr-only rounded-sm bg-(--seed-dark) px-4 py-2 font-semibold text-(--pith) focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-100'
-                    )}
-                >
-                    Skip to content
-                </a>
+                <SkipLink />
                 <ConsoleGreeting />
                 <MotionProvider>{children}</MotionProvider>
+                <ScrollToTopButton variant="poster" />
             </body>
         </html>
     );

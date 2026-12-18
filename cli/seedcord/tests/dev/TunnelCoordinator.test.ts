@@ -1,31 +1,66 @@
 import { SeedcordErrorCode } from '@seedcord/errors';
 import { SeedcordError } from '@seedcord/errors/internal';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 import { TunnelCoordinator } from '#commands/dev/tunnel/TunnelCoordinator';
 import { silentLogger } from '#tests/silentLogger';
 
-import type { CoordinatorDeps, CoordinatorTunnel } from '#commands/dev/tunnel/TunnelCoordinator';
+import type { DevBot } from '#commands/dev/tunnel/AppEndpoints';
+import type { CoordinatorDeps, TunnelKind } from '#commands/dev/tunnel/TunnelCoordinator';
 import type { SeedcordInstance } from '@seedcord/types/internal';
 
 // justified: the coordinator passes the instance through to the endpoint untouched
-const INSTANCE = {} as SeedcordInstance;
+const BOT: DevBot = {
+    instance: {} as SeedcordInstance,
+    endpoints: { port: false, interactions: true, webhookTypes: [] }
+};
+
+function at(port: number | false, bot: DevBot = BOT): DevBot {
+    return { ...bot, endpoints: { ...bot.endpoints, port } };
+}
 
 function urlFor(port: number): string {
     return `https://p${String(port)}.trycloudflare.com`;
 }
 
-type DepsOverrides = Partial<Omit<CoordinatorDeps, 'endpoint'>> & {
+// shaped like the cloudflared tunnel the quick kind wraps
+interface PortTunnel {
+    open(signal: AbortSignal, port: number, onResolving?: () => void): Promise<string>;
+    stop(): void;
+}
+
+type DepsOverrides = Partial<Omit<CoordinatorDeps, 'endpoint' | 'kind'>> & {
     endpoint?: Partial<CoordinatorDeps['endpoint']>;
+    kind?: Partial<TunnelKind>;
+    makeTunnel?: (onLost: () => void) => PortTunnel;
 };
 
-function deps({ endpoint, ...overrides }: DepsOverrides = {}): CoordinatorDeps {
+function portKind(makeTunnel: (onLost: () => void) => PortTunnel): TunnelKind {
     return {
-        makeTunnel: () => ({
-            open: (_signal, port) => Promise.resolve(urlFor(port)),
-            stop: () => undefined
-        }),
-        kind: 'quick',
+        prepare: (port) => {
+            if (port === false) return { warning: 'no port' };
+            return {
+                opening: `opening ${String(port)}`,
+                makeTunnel: (onLost) => {
+                    const tunnel = makeTunnel(onLost);
+                    return {
+                        open: (signal, onResolving) => tunnel.open(signal, port, onResolving),
+                        stop: () => tunnel.stop()
+                    };
+                }
+            };
+        },
+        failureHint: (tunnelStopped) => (tunnelStopped ? 'restart' : 'paste'),
+        clearsEndpointOnStop: true
+    };
+}
+
+function deps({ endpoint, kind, makeTunnel, ...overrides }: DepsOverrides = {}): CoordinatorDeps {
+    const tunnelFor =
+        makeTunnel ??
+        ((): PortTunnel => ({ open: (_signal, port) => Promise.resolve(urlFor(port)), stop: () => undefined }));
+    return {
+        kind: { ...portKind(tunnelFor), ...kind },
         endpoint: { set: () => Promise.resolve(), clear: () => Promise.resolve(), reuse: () => true, ...endpoint },
         onStatus: () => undefined,
         logger: silentLogger,
@@ -55,16 +90,16 @@ describe('TunnelCoordinator', () => {
             })
         );
 
-        await coordinator.onPort(3000, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
 
         expect(order).toEqual(['open', 'set']);
     });
 
-    it('names the port it is opening before the wait starts', async () => {
+    it('logs the port it is opening before the wait starts', async () => {
         const info = vi.fn();
         const coordinator = new TunnelCoordinator(deps({ logger: { ...silentLogger, info } }));
 
-        await coordinator.onPort(4321, INSTANCE);
+        await coordinator.onEndpoints(at(4321));
 
         expect(info.mock.calls[0]?.[0]).toContain('4321');
     });
@@ -89,7 +124,7 @@ describe('TunnelCoordinator', () => {
             })
         );
 
-        await coordinator.onPort(3000, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
 
         expect(order[0]).toBe('url');
     });
@@ -109,10 +144,10 @@ describe('TunnelCoordinator', () => {
             })
         );
 
-        await coordinator.onPort(3000, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
 
         expect(stop).toHaveBeenCalledOnce();
-        expect(info.mock.calls.at(-1)?.[0]).toContain('Restart');
+        expect(info.mock.calls.at(-1)?.[0]).toBe('restart');
     });
 
     it('leaves the tunnel running when it never became reachable and offers the paste', async () => {
@@ -130,14 +165,14 @@ describe('TunnelCoordinator', () => {
             })
         );
 
-        await coordinator.onPort(3000, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
 
         expect(set).not.toHaveBeenCalled();
         expect(stop).not.toHaveBeenCalled();
-        expect(info.mock.calls.at(-1)?.[0]).toContain('pasting');
+        expect(info.mock.calls.at(-1)?.[0]).toBe('paste');
     });
 
-    it('stops a tunnel that survived a failed attempt', async () => {
+    it('stops a tunnel left over from a failed attempt', async () => {
         const stop = vi.fn();
         const coordinator = new TunnelCoordinator(
             deps({
@@ -147,7 +182,7 @@ describe('TunnelCoordinator', () => {
                 })
             })
         );
-        await coordinator.onPort(3000, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
         expect(stop).not.toHaveBeenCalled();
 
         await coordinator.stop();
@@ -156,7 +191,7 @@ describe('TunnelCoordinator', () => {
     });
 
     it('opens a replacement after a loss on the same port', async () => {
-        const open = vi.fn<CoordinatorTunnel['open']>().mockResolvedValue(urlFor(3000));
+        const open = vi.fn<PortTunnel['open']>().mockResolvedValue(urlFor(3000));
         let lose = (): void => undefined;
         const coordinator = new TunnelCoordinator(
             deps({
@@ -167,9 +202,9 @@ describe('TunnelCoordinator', () => {
             })
         );
 
-        await coordinator.onPort(3000, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
         lose();
-        await coordinator.onPort(3000, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
 
         expect(open).toHaveBeenCalledTimes(2);
     });
@@ -186,7 +221,7 @@ describe('TunnelCoordinator', () => {
                 onStatus
             })
         );
-        await coordinator.onPort(3000, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
 
         lose();
 
@@ -196,9 +231,9 @@ describe('TunnelCoordinator', () => {
     it('leaves a configured endpoint in place on stop', async () => {
         const clear = vi.fn<CoordinatorDeps['endpoint']['clear']>().mockResolvedValue();
         const coordinator = new TunnelCoordinator(
-            deps({ kind: 'configured', endpoint: { set: () => Promise.resolve(), clear } })
+            deps({ kind: { clearsEndpointOnStop: false }, endpoint: { set: () => Promise.resolve(), clear } })
         );
-        await coordinator.onPort(3000, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
 
         await coordinator.stop();
 
@@ -209,23 +244,23 @@ describe('TunnelCoordinator', () => {
         const set = vi.fn<CoordinatorDeps['endpoint']['set']>().mockResolvedValue();
         const coordinator = new TunnelCoordinator(deps({ endpoint: { set, clear: () => Promise.resolve() } }));
 
-        await coordinator.onPort(4321, INSTANCE);
+        await coordinator.onEndpoints(at(4321));
 
-        expect(set).toHaveBeenCalledExactlyOnceWith(urlFor(4321), expect.any(AbortSignal), INSTANCE);
+        expect(set).toHaveBeenCalledExactlyOnceWith(urlFor(4321), expect.any(AbortSignal), at(4321));
     });
 
-    it('leaves the tunnel alone when the port is unchanged', async () => {
-        const open = vi.fn<CoordinatorTunnel['open']>().mockResolvedValue(urlFor(3000));
+    it("doesn't reopen the tunnel when the port is unchanged", async () => {
+        const open = vi.fn<PortTunnel['open']>().mockResolvedValue(urlFor(3000));
         const coordinator = new TunnelCoordinator(deps({ makeTunnel: () => ({ open, stop: () => undefined }) }));
 
-        await coordinator.onPort(3000, INSTANCE);
-        await coordinator.onPort(3000, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
+        await coordinator.onEndpoints(at(3000));
 
         expect(open).toHaveBeenCalledOnce();
     });
 
     it('hands a restarted bot to the endpoint it kept, and sets the url again once the endpoint lost it', async () => {
-        const open = vi.fn<CoordinatorTunnel['open']>().mockResolvedValue(urlFor(3000));
+        const open = vi.fn<PortTunnel['open']>().mockResolvedValue(urlFor(3000));
         const set = vi.fn<CoordinatorDeps['endpoint']['set']>().mockResolvedValue();
         const reuse = vi.fn<CoordinatorDeps['endpoint']['reuse']>().mockReturnValue(true);
         const coordinator = new TunnelCoordinator(
@@ -235,14 +270,14 @@ describe('TunnelCoordinator', () => {
             })
         );
         // justified: the coordinator passes the instance through to the endpoint untouched
-        const restarted = {} as SeedcordInstance;
+        const restarted = at(3000, { ...BOT, instance: {} as SeedcordInstance });
 
-        await coordinator.onPort(3000, INSTANCE);
-        await coordinator.onPort(3000, restarted);
+        await coordinator.onEndpoints(at(3000));
+        await coordinator.onEndpoints(restarted);
         expect(reuse).toHaveBeenLastCalledWith(urlFor(3000), restarted);
 
         reuse.mockReturnValue(false);
-        await coordinator.onPort(3000, restarted);
+        await coordinator.onEndpoints(restarted);
 
         expect(open).toHaveBeenCalledOnce();
         expect(set.mock.calls.map(([url]) => url)).toEqual([urlFor(3000), urlFor(3000)]);
@@ -264,26 +299,57 @@ describe('TunnelCoordinator', () => {
             })
         );
 
-        void coordinator.onPort(3000, INSTANCE);
-        await coordinator.onPort(3000, INSTANCE);
+        void coordinator.onEndpoints(at(3000));
+        await coordinator.onEndpoints(at(3000));
 
         expect(made).toBe(2);
         expect(stopped).toEqual(['t1']);
     });
 
     it('replaces the tunnel when a restart binds a different port', async () => {
-        const open = vi.fn<CoordinatorTunnel['open']>().mockResolvedValue(urlFor(1));
+        const open = vi.fn<PortTunnel['open']>().mockResolvedValue(urlFor(1));
         const stop = vi.fn();
         const coordinator = new TunnelCoordinator(deps({ makeTunnel: () => ({ open, stop }) }));
 
-        await coordinator.onPort(3000, INSTANCE);
-        await coordinator.onPort(3001, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
+        await coordinator.onEndpoints(at(3001));
 
         expect(stop).toHaveBeenCalledOnce();
         expect(open).toHaveBeenCalledTimes(2);
     });
 
-    it('a superseded attempt stops its own tunnel and reports nothing', async () => {
+    describe("when the kind doesn't have a tunnel target", () => {
+        it('stops the live tunnel and warns', async () => {
+            const stop = vi.fn();
+            const clear = vi.fn<CoordinatorDeps['endpoint']['clear']>().mockResolvedValue();
+            const warn = vi.fn();
+            const coordinator = new TunnelCoordinator(
+                deps({
+                    makeTunnel: () => ({ open: (_signal, port) => Promise.resolve(urlFor(port)), stop }),
+                    endpoint: { set: () => Promise.resolve(), clear },
+                    logger: { ...silentLogger, warn }
+                })
+            );
+
+            await coordinator.onEndpoints(at(3000));
+            await coordinator.onEndpoints(at(false));
+
+            expect(stop).toHaveBeenCalledOnce();
+            expect(clear).toHaveBeenCalledOnce();
+            expect(warn).toHaveBeenCalledExactlyOnceWith('no port');
+        });
+
+        it("doesn't clear the endpoint when no tunnel ran before", async () => {
+            const clear = vi.fn<CoordinatorDeps['endpoint']['clear']>().mockResolvedValue();
+            const coordinator = new TunnelCoordinator(deps({ endpoint: { set: () => Promise.resolve(), clear } }));
+
+            await coordinator.onEndpoints(at(false));
+
+            expect(clear).not.toHaveBeenCalled();
+        });
+    });
+
+    it('a superseded attempt stops its own tunnel quietly', async () => {
         const stopped: string[] = [];
         const slow = Promise.withResolvers<string>();
         const onStatus = vi.fn();
@@ -301,8 +367,8 @@ describe('TunnelCoordinator', () => {
             })
         );
 
-        const stale = coordinator.onPort(3000, INSTANCE);
-        await coordinator.onPort(3001, INSTANCE);
+        const stale = coordinator.onEndpoints(at(3000));
+        await coordinator.onEndpoints(at(3001));
         slow.resolve(urlFor(3000));
         await stale;
 
@@ -317,7 +383,7 @@ describe('TunnelCoordinator', () => {
             deps({ makeTunnel: () => ({ open: () => slow.promise, stop: () => stopped.push('t1') }) })
         );
 
-        const opening = coordinator.onPort(3000, INSTANCE);
+        const opening = coordinator.onEndpoints(at(3000));
         await coordinator.stop();
         slow.resolve(urlFor(3000));
         await opening;
@@ -334,12 +400,12 @@ describe('TunnelCoordinator', () => {
             })
         );
 
-        await expect(coordinator.onPort(3000, INSTANCE)).resolves.toBeUndefined();
+        await expect(coordinator.onEndpoints(at(3000))).resolves.toBeUndefined();
         expect(error).toHaveBeenCalledOnce();
     });
 
     it('retries the same port after a failure', async () => {
-        const open = vi.fn<CoordinatorTunnel['open']>().mockResolvedValue(urlFor(3000));
+        const open = vi.fn<PortTunnel['open']>().mockResolvedValue(urlFor(3000));
         const set = vi
             .fn<CoordinatorDeps['endpoint']['set']>()
             .mockRejectedValueOnce(new Error('403'))
@@ -351,17 +417,17 @@ describe('TunnelCoordinator', () => {
             })
         );
 
-        await coordinator.onPort(3000, INSTANCE);
-        await coordinator.onPort(3000, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
+        await coordinator.onEndpoints(at(3000));
 
         expect(open).toHaveBeenCalledTimes(2);
     });
 
-    it('walks the steps to live, and drops the status on stop', async () => {
+    it('reports each step up to live, and clears the status on stop', async () => {
         const onStatus = vi.fn();
         const coordinator = new TunnelCoordinator(deps({ onStatus }));
 
-        await coordinator.onPort(3000, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
         expect(onStatus.mock.calls.flat()).toEqual(['opening', 'registering', 'live']);
 
         await coordinator.stop();
@@ -383,12 +449,12 @@ describe('TunnelCoordinator', () => {
             })
         );
 
-        await coordinator.onPort(3000, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
 
         expect(onStatus.mock.calls.flat()).toEqual(['opening', 'resolving', 'registering', 'live']);
     });
 
-    it('drops the status when the setup fails', async () => {
+    it('clears the status when the setup fails', async () => {
         const onStatus = vi.fn();
         const coordinator = new TunnelCoordinator(
             deps({
@@ -397,7 +463,7 @@ describe('TunnelCoordinator', () => {
             })
         );
 
-        await coordinator.onPort(3000, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
 
         expect(onStatus.mock.calls.flat()).toEqual(['opening', 'registering', null]);
     });
@@ -411,7 +477,7 @@ describe('TunnelCoordinator', () => {
                 endpoint: { set: () => Promise.resolve(), clear }
             })
         );
-        await coordinator.onPort(3000, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
 
         await coordinator.stop();
 
@@ -427,13 +493,13 @@ describe('TunnelCoordinator', () => {
                 logger: { ...silentLogger, warn }
             })
         );
-        await coordinator.onPort(3000, INSTANCE);
+        await coordinator.onEndpoints(at(3000));
 
         await expect(coordinator.stop()).resolves.toBeUndefined();
         expect(warn).toHaveBeenCalledOnce();
     });
 
-    it('stop does nothing when no tunnel opened', async () => {
+    it("stop doesn't stop a tunnel or clear the endpoint before a tunnel opens", async () => {
         const stop = vi.fn();
         const clear = vi.fn<CoordinatorDeps['endpoint']['clear']>().mockResolvedValue();
         const coordinator = new TunnelCoordinator(
